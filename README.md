@@ -4,6 +4,8 @@ An open-world driving caper on San Francisco's real street map, at half scale. R
 
 **No libraries, no build step, no asset files.** The code you read is the code that runs. Models, facades, sound and music are generated in code; the streets come from the city's own public data.
 
+**Play it: https://chrisrobison.github.io/fogline-sf/**
+
 ## Run it
 
     php -S localhost:8000 -t public dev-router.php
@@ -28,6 +30,8 @@ Point the web server at `public/`. Keep `api/` and `storage/` outside it, and ma
       }
 
 Set `FOGLINE_DB` to keep the database somewhere else. Back up by copying that file (use `sqlite3 fogline.sqlite ".backup copy.sqlite"` while live).
+
+- **GitHub Pages**: `.github/workflows/pages.yml` copies `public/` there on every push to `main`. Pages has no PHP, so that copy saves in the browser and has no shared leaderboards.
 
 ## Test
 
@@ -102,3 +106,7 @@ Horizontal distances are half of real life (`scale`) and heights 0.72 (`height`)
 The game never needs the CSV or the script. The script keeps names, one-way directions and road classes, merges divided roads into one, and guesses widths, which the data does not include. Freeway heights are not in the data either: `raiseDecks` in `atlas.js` works them out. The row format is described in the `_readme` field of the file itself.
 
 A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wanted`, `lose`, `weather`. New step types go in `missions.js`.
+
+## License
+
+Code: [MIT](LICENSE). Street data in `streets.json` comes from the City and County of San Francisco via DataSF, public domain (PDDL).
