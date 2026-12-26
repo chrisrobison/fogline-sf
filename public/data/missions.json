@@ -1,0 +1,54 @@
+{
+  "cast": {
+    "mags": { "name": "Mags", "at": [8004, 4105], "top": [0.18, 0.36, 0.40], "hair": [0.75, 0.73, 0.70] },
+    "dez": { "name": "Dez", "at": [7772, 4048], "top": [0.80, 0.52, 0.18], "hair": [0.08, 0.07, 0.06] },
+    "noor": { "name": "Noor", "at": [7590, 3890], "top": [0.42, 0.24, 0.46], "hair": [0.10, 0.07, 0.06] }
+  },
+  "missions": [
+    { "id": "starter", "title": "The Mother Dough", "giver": "mags", "pay": 500, "steps": [
+      { "do": "talk", "lines": [["Mags", "Rafi. Forty years I've run the Foghorn, and I've never asked you for a thing."], ["Rafi", "You asked me for a thing yesterday."], ["Mags", "There's a jar at the Wharf. Sourdough starter, older than the bridge. A company called Ghostwheel bought the bakery and they're throwing it out."], ["Mags", "Get it to my cousin in the Mission. It's alive, so don't dawdle."]] },
+      { "do": "goto", "at": [8076, 4141], "text": "Get to the bakery at the Wharf", "car": true },
+      { "do": "talk", "lines": [["Baker", "You're Mags' guy? Take it. It bubbles when it's angry."], ["Rafi", "Is it bubbling now?"], ["Baker", "Drive."]] },
+      { "do": "goto", "at": [7517, 4205], "text": "Deliver the starter to 24th Street", "car": true, "time": 290 }
+    ] },
+    { "id": "ghosts", "title": "Ghosts in the Fleet", "giver": "dez", "needs": ["starter"], "pay": 900, "steps": [
+      { "do": "talk", "lines": [["Dez", "I drove a cab nineteen years. You know what replaced me? A hatchback with a hat."], ["Dez", "Three Ghostwheel cars are mapping my block. Nobody in 'em. Nobody'll miss 'em."], ["Rafi", "You want me to scare them off?"], ["Dez", "They don't scare. They're software. Break 'em."]] },
+      { "do": "destroy", "kind": "robo", "ai": "traffic", "at": [[7800, 4075], [7768, 4120], [7745, 4030]], "text": "Wreck the three Ghostwheel cars" },
+      { "do": "lose", "text": "Lose the cops" }
+    ] },
+    { "id": "grip", "title": "Get a Grip", "giver": "mags", "needs": ["starter"], "pay": 800, "steps": [
+      { "do": "talk", "lines": [["Mags", "They're retiring car number nine. Shipping it to a food court in Nevada."], ["Rafi", "I drove number nine."], ["Mags", "I know you did, hon. Go get her. Take her up the hill one more time."]] },
+      { "do": "enter", "kind": "cable", "at": [8070, 4181], "text": "Take cable car number nine" },
+      { "do": "wanted", "stars": 1 },
+      { "do": "goto", "at": [7920, 4140], "text": "Bring number nine to the top of Nob Hill", "kind": "cable" },
+      { "do": "talk", "lines": [["Rafi", "Easy, girl. Easy. Best view in the city and nobody looks up from their phone."], ["Mags", "The church down the street has a very big garage. God's on our side and so is the parking."]] }
+    ] },
+    { "id": "fog", "title": "Low Visibility", "giver": "mags", "needs": ["grip"], "pay": 1200, "steps": [
+      { "do": "talk", "lines": [["Mags", "Somebody's pulled the valves out of the old foghorns. Five of them. Without horns, ships can't come in."], ["Rafi", "Who steals a foghorn?"], ["Mags", "Somebody who wants the waterfront cheap. They dumped the parts along the coast. Go before the fog eats you."]] },
+      { "do": "weather", "fog": 1, "hour": 6.2 },
+      { "do": "collect", "at": [[7990, 3965], [8050, 4256], [7993, 4560], [7852, 4850], [7732, 5117]], "text": "Collect the foghorn valves", "time": 900 },
+      { "do": "goto", "at": [8045, 4735], "text": "Take the valves to the horn house by the bridge" }
+    ] },
+    { "id": "whistle", "title": "Terms of Service", "giver": "noor", "needs": ["ghosts"], "pay": 1500, "steps": [
+      { "do": "talk", "lines": [["Noor", "I wrote Ghostwheel's routing code. It isn't routing passengers, it's routing them past billboards."], ["Noor", "The logs are in a van on Folsom. Two security cars, both bored."], ["Rafi", "And after I take it?"], ["Noor", "After that they won't be bored."]] },
+      { "do": "enter", "kind": "van", "at": [7862, 3947], "text": "Steal the Ghostwheel van" },
+      { "do": "wanted", "stars": 3 },
+      { "do": "lose", "text": "Shake the police", "kind": "van" },
+      { "do": "goto", "at": [7545, 4480], "text": "Get the van up Twin Peaks for a signal", "kind": "van" },
+      { "do": "talk", "lines": [["Noor", "Uploading. Four hundred gigabytes over a hilltop. Look at that view while it's still free."]] }
+    ] },
+    { "id": "golden", "title": "Golden Hour", "giver": "noor", "needs": ["whistle", "fog"], "pay": 5000, "steps": [
+      { "do": "talk", "lines": [["Noor", "It's everywhere. Every phone in the city. Ghostwheel's founder is running for the airport."], ["Rafi", "The airport's south."], ["Noor", "His app says north is faster. His app has always been bad."], ["Noor", "Stop him before Marin."]] },
+      { "do": "weather", "fog": 0.35, "hour": 18.1 },
+      { "do": "destroy", "kind": "sports", "ai": "flee", "at": [[8030, 4410]], "color": [0.92, 0.93, 0.95], "text": "Run down the founder", "tough": 2.2 },
+      { "do": "wanted", "stars": 4 },
+      { "do": "goto", "at": [8312, 4762], "text": "Cross the bridge to the vista point", "car": true },
+      { "do": "talk", "lines": [["Mags", "I can see you from the Foghorn. You're the one with the sirens."], ["Rafi", "How's the jar?"], ["Mags", "Bubbling. Come home, Rafi. Dinner's on."]] }
+    ] }
+  ],
+  "races": [
+    { "id": "crooked", "title": "Crooked Mile", "at": [7995, 4445], "min": 45, "par": 130, "points": [[8010, 4300], [8019, 4215], [8022, 4182], [8027, 4150], [8032, 4095], [8073, 4061], [8040, 4010], [7952, 3928]] },
+    { "id": "avenues", "title": "Down the Avenues", "at": [7728, 5118], "min": 90, "par": 235, "points": [[7646, 5106], [7500, 5081], [7345, 5055], [7345, 4900], [7345, 4752], [7500, 4762], [7655, 4772], [7738, 4722], [7805, 4727]] },
+    { "id": "bridge", "title": "Gate to Gate", "at": [7885, 4226], "min": 80, "par": 235, "points": [[8016, 4245], [7993, 4470], [8008, 4640], [8045, 4740], [8112, 4776], [8245, 4790], [8300, 4800], [8318, 4770]] }
+  ]
+}

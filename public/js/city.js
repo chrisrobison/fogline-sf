@@ -1,0 +1,188 @@
+// Fills the blocks: buildings, street trees, lamps, and collision boxes. Pure and deterministic.
+import { Grid, rng, segPoint, clamp, pick } from './math.js';
+import { inside, along, legal, other } from './atlas.js';
+
+const hex = h => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
+const PALETTE = {
+  tower: [0x8c9aa6, 0xb9b2a4, 0x6f8494, 0xd2c8b6, 0x9d8f80, 0x55697a, 0xc4c9cb].map(hex),
+  mid: [0xc9b79c, 0xb98f72, 0xd8cbb2, 0x9f7f6a, 0xa9a59a, 0xd9b48a, 0x8f9a94].map(hex),
+  vic: [0x7fa7b8, 0xe3b7a0, 0xd9cf9b, 0x9bb08c, 0xc98f8f, 0xa593b8, 0xe9e2d0, 0x6f8fae, 0xd98d63, 0x89b5a5, 0xefd5b0].map(hex),
+  stucco: [0xf0d9c0, 0xe8c7b8, 0xd6e0d4, 0xf2e6bf, 0xc9d8e2, 0xe9cfd6, 0xf3efe4, 0xd9c5a0, 0xbfd5cf].map(hex),
+  ware: [0x9a5f4b, 0xa8745a, 0x8b8a84, 0xb5a68f, 0x7c5a4c, 0x6d7a80].map(hex),
+  shop: [0xd2a25f, 0xb9604a, 0xe0c998, 0x7f9f8d, 0xc77f58, 0xd8d0be, 0x9f5a56, 0x6e8c9c].map(hex),
+};
+/** Facade ids understood by the building shader. */
+export const STYLE = { tower: 0, mid: 1, vic: 2, stucco: 3, ware: 4, shop: 5, plain: 6, glass: 7 };
+const DIMS = { tower: [20, 30, 20, 26], mid: [13, 20, 16, 20], vic: [7.5, 9, 13, 17], stucco: [7.5, 9.5, 12, 15], ware: [16, 30, 17, 24], shop: [8.5, 14, 14, 18] };
+
+/** Oriented box collider/building. yaw is the heading its front faces; w across, d deep. */
+export function box(x, z, yaw, w, d, y0, y1, extra) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), ex = Math.abs(c) * w / 2 + Math.abs(s) * d / 2, ez = Math.abs(s) * w / 2 + Math.abs(c) * d / 2;
+  return { x, z, yaw, c, s, w, d, y0, y1, x0: x - ex, x1: x + ex, z0: z - ez, z1: z + ez, ...extra };
+}
+/** Separating-axis overlap test for two boxes, with a margin. */
+export function overlap(a, b, m = 0) {
+  if (a.x1 + m < b.x0 || b.x1 + m < a.x0 || a.z1 + m < b.z0 || b.z1 + m < a.z0) return false;
+  const dx = b.x - a.x, dz = b.z - a.z;
+  for (const [p, q] of [[a, b], [b, a]]) {
+    const cc = Math.abs(p.c * q.c + p.s * q.s), ss = Math.abs(p.c * q.s - p.s * q.c);
+    if (Math.abs(dx * p.c + dz * p.s) > (p.w + q.w * cc + q.d * ss) / 2 + m) return false;
+    if (Math.abs(dx * p.s - dz * p.c) > (p.d + q.w * ss + q.d * cc) / 2 + m) return false;
+  }
+  return true;
+}
+function roadBlocks(b, e, m) {
+  // Distance from an edge's centreline to the box, sampled in the box's own frame.
+  const q = segPoint(b.x, b.z, e.A.x, e.A.z, e.B.x, e.B.z);
+  if (q.d > Math.hypot(b.w, b.d) / 2 + e.hw + m) return false;
+  const half = (Math.hypot(b.w, b.d) / 2 + e.hw + m) / e.len, t0 = Math.max(0, q.t - half), t1 = Math.min(1, q.t + half), n = Math.ceil((t1 - t0) * e.len / 3) || 1;
+  for (let i = 0; i <= n; i++) {
+    const t = t0 + (t1 - t0) * i / n, dx = e.A.x + (e.B.x - e.A.x) * t - b.x, dz = e.A.z + (e.B.z - e.A.z) * t - b.z;
+    const u = Math.max(0, Math.abs(dx * b.c + dz * b.s) - b.w / 2), v = Math.max(0, Math.abs(dx * b.s - dz * b.c) - b.d / 2);
+    if (Math.hypot(u, v) < e.hw + m) return true;
+  }
+  return false;
+}
+
+/** Shapes to try on a lot, [depth, width] factors: real blocks are often shallower than a building would like. */
+const FITS = [[1, 1], [0.72, 1], [0.52, 1], [0.6, 0.62], [0.42, 0.8]];
+
+/** @param reserved boxes kept clear for landmarks */
+export function buildCity(atlas, reserved = []) {
+  const r = rng(415), solids = new Grid(40), buildings = [], parts = [], roofs = [], trees = [], lamps = [];
+  const addSolid = b => solids.add(b, b.x0, b.z0, b.x1, b.z1);
+  const keep = new Grid(40); for (const b of reserved) keep.add(b, b.x0, b.z0, b.x1, b.z1);
+  const free = (b, m) => {
+    if (atlas.shore(b.x, b.z) < 14) return false;
+    if (keep.near(b.x, b.z, 30, q => overlap(b, q, 1))) return false;
+    if (solids.near(b.x, b.z, Math.max(b.w, b.d) / 2 + 2, q => overlap(b, q, m))) return false;
+    return !atlas.edgeGrid.near(b.x, b.z, 30, e => roadBlocks(b, e, e.fwy ? 1.5 : e.sw - 0.15));
+  };
+
+  // Avenues first so the best corners go to the big streets.
+  for (const e of [...atlas.edges].sort((a, b) => b.rank - a.rank || a.id - b.id)) {
+    if (e.deck || e.bridge || e.crooked) continue;
+    for (const side of [-1, 1]) {
+      const front = side > 0 ? e.yaw - Math.PI / 2 : e.yaw + Math.PI / 2;   // buildings face the street
+      let s = Math.min(e.trimA, 9), first = true;
+      while (s < e.len - 6) {
+        const px = e.A.x + e.dx * s, pz = e.A.z + e.dz * s, zone = atlas.zoneAt(px, pz);
+        const D = DIMS[zone.style]; if (!D) { s += 20; continue; }
+        let w = D[0] + (D[1] - D[0]) * r(); const d = D[2] + (D[3] - D[2]) * r(); let placed = null;
+        const lawn = zone.style === 'stucco' ? 1.6 : 0;
+        for (const [f, slim] of FITS) { if (slim < 1) w = Math.max(6, w * slim);
+          const off = e.hw + e.sw + lawn + d * f / 2;
+          const x = e.A.x + e.dx * (s + w / 2) - e.dz * off * side, z = e.A.z + e.dz * (s + w / 2) + e.dx * off * side;
+          const b = box(x, z, front, w - 0.12, d * f, 0, 0);
+          const park = atlas.parkAt(x, z);
+          if (!park && free(b, -0.05)) { placed = b; break; }
+        }
+        if (!placed) { s += 4; first = true; continue; }
+        const corner = first || s + w > e.len - 18; first = false;
+        raise(placed, zone, corner);
+        s += w;
+      }
+    }
+  }
+
+  function raise(b, zone, corner) {
+    const c = b.c, s = b.s;
+    let lo = 1e9, hi = -1e9;
+    for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const h = atlas.terrain(b.x + c * u * b.w / 2 - s * v * b.d / 2, b.z + s * u * b.w / 2 + c * v * b.d / 2); lo = Math.min(lo, h); hi = Math.max(hi, h);
+    }
+    let style = zone.style; if (style === 'vic' && corner && r() < 0.55) style = 'shop';
+    let h = zone.lo + (zone.hi - zone.lo) * (style === 'tower' ? r() ** 1.7 : r());
+    const floor = style === 'tower' ? 3.8 : 3.2; h = Math.round(h / floor) * floor + 0.6;
+    b.y0 = lo - 1; b.y1 = hi + h; b.base = hi; b.style = style;
+    b.col = pick(PALETTE[style], r); b.seed = r();
+    addSolid(b); buildings.push(b);
+    const v = v0 => v0.map(q => clamp(q, 0, 1));
+    const part = (u, vz, w, d, y0, y1, st, col = b.col) => parts.push({ x: b.x + c * u + s * vz, z: b.z + s * u - c * vz, yaw: b.yaw, c, s, w, d, y0, y1, style: STYLE[st], col, seed: b.seed, base: hi });
+    if (style === 'tower') {
+      const setback = h > 60 && r() < 0.6;
+      if (setback) {
+        const cut = hi + h * (0.45 + r() * 0.3);
+        part(0, 0, b.w, b.d, b.y0, cut, r() < 0.45 ? 'glass' : 'tower'); part(0, 0, b.w * 0.72, b.d * 0.72, cut, b.y1, 'tower');
+      } else part(0, 0, b.w, b.d, b.y0, b.y1, r() < 0.45 ? 'glass' : 'tower');
+      part(0, 0, b.w * 0.4, b.d * 0.4, b.y1, b.y1 + 3, 'plain', [0.42, 0.43, 0.44]);
+      return;
+    }
+    part(0, 0, b.w, b.d, b.y0, b.y1, style);
+    const trim = v(b.col.map(q => q * 0.55 + 0.45));
+    if (style === 'vic') {
+      const right = r() < 0.5 ? 1 : -1;
+      part(right * b.w * 0.2, b.d / 2 + 0.35, b.w * 0.42, 0.9, hi + 3.3, b.y1 - 0.2, 'vic');      // bay window
+      part(0, b.d / 2 + 0.2, b.w, 0.7, b.y1 - 0.5, b.y1 + 0.25, 'plain', trim);                    // cornice
+      part(-right * b.w * 0.24, b.d / 2 + 0.7, 1.5, 1.5, b.y0, hi + 0.9, 'plain', [0.62, 0.6, 0.56]); // stoop
+      if (r() < 0.6) roofs.push({ x: b.x, z: b.z, c, s, w: b.w, d: b.d, y0: b.y1, h: 2 + r() * 1.4, col: v(b.col.map(q => q * 0.45)), wall: b.col });
+    } else if (style === 'stucco') {
+      part(b.w * 0.16, b.d / 2 + 0.25, b.w * 0.5, 0.6, hi + 3, b.y1 - 0.8, 'stucco');
+      part(0, b.d / 2 + 0.1, b.w, 0.4, b.y1 - 0.1, b.y1 + 0.5, 'plain', r() < 0.4 ? [0.68, 0.36, 0.26] : trim);
+    } else if (style === 'shop') {
+      part(0, b.d / 2 + 0.6, b.w * 0.9, 1.3, hi + 2.9, hi + 3.15, 'plain', pick([[0.72, 0.18, 0.16], [0.15, 0.4, 0.34], [0.86, 0.62, 0.2], [0.2, 0.3, 0.52]], r)); // awning
+      part(0, b.d / 2 + 0.1, b.w, 0.5, b.y1 - 0.4, b.y1 + 0.3, 'plain', trim);
+    } else if (style === 'mid') {
+      part(0, 0, b.w + 0.5, b.d + 0.5, b.y1 - 0.5, b.y1 + 0.4, 'plain', trim);
+      if (r() < 0.4) waterTank(b, part);
+    } else if (r() < 0.35) waterTank(b, part);
+  }
+  function waterTank(b, part) { part(b.w * (r() - 0.5) * 0.5, b.d * (r() - 0.5) * 0.5, 2.6, 2.6, b.y1, b.y1 + 3.2, 'plain', [0.42, 0.33, 0.27]); }
+
+  // --- street furniture ---------------------------------------------------------
+  const tree = (x, z, kind, scale) => trees.push({ x, z, y: atlas.terrain(x, z), kind, s: scale, seed: r() });
+  for (const e of atlas.edges) {
+    if (e.crooked) for (let s = 0; s < e.len; s += 2.2) for (const side of [-1, 1]) {   // clipped hedges between the switchbacks
+      const o = e.hw + 0.9, x = e.A.x + e.dx * s - e.dz * o * side, z = e.A.z + e.dz * s + e.dx * o * side;
+      if (!crossing(x, z, e)) trees.push({ x, z, y: atlas.terrain(x, z) - 0.75, kind: 0, s: 0.36, seed: r() });
+    }
+    if (e.deck || e.crooked) continue;
+    const zone = atlas.zoneAt((e.A.x + e.B.x) / 2, (e.A.z + e.B.z) / 2);
+    const density = e.trees === 'palm' ? 1 : { tower: 0.3, mid: 0.4, vic: 0.55, stucco: 0.28, ware: 0.15, shop: 0.4, none: 0.2 }[zone.style];
+const walk = 0.3 + e.sw * 0.17, run = (gap, start, f) => { for (let k = Math.max(0, Math.ceil((e.phase + e.trimA - start) / gap)); start + k * gap - e.phase < e.len - e.trimB; k++) { const s = start + k * gap - e.phase; if (s >= e.trimA) f(s, k); } };
+    const at = (s, o) => [e.A.x + e.dx * s - e.dz * o, e.A.z + e.dz * s + e.dx * o];
+    run(15, 6, s => { for (const side of [-1, 1]) if (r() < density * (e.w ? 1 : 0.3)) { const [x, z] = at(s, (e.hw + walk) * side); if (atlas.shore(x, z) > 6 && !crossing(x, z, e)) tree(x, z, e.trees === 'palm' ? 1 : 0, (e.trees === 'palm' ? 1.1 : 0.6) + r() * 0.3); } });
+    // Lamps every 30 m on alternate sides. The road shader paints their light with the same arithmetic.
+    run(30, 3, (s, k) => { const side = k % 2 ? 1 : -1, [x, z] = at(s, (e.hw + walk) * side); if (atlas.shore(x, z) > 2 && !crossing(x, z, e)) lamps.push({ x, z, y: atlas.terrain(x, z), yaw: e.yaw - side * Math.PI / 2 }); });
+  }
+  function crossing(x, z, own) { return atlas.edgeGrid.near(x, z, 12, e => e !== own && !e.fwy && segPoint(x, z, e.A.x, e.A.z, e.B.x, e.B.z).d < e.hw + 0.3); }
+
+  // Park trees on a jittered grid.
+  for (const p of atlas.parks) if (p.trees) {
+    const xs = p.poly.map(q => q[0]), zs = p.poly.map(q => q[1]);
+    for (let x = Math.min(...xs); x < Math.max(...xs); x += 17) for (let z = Math.min(...zs); z < Math.max(...zs); z += 17) {
+      if (r() > p.trees * 0.62) continue;
+      const tx = x + r() * 13, tz = z + r() * 13;
+      if (!inside(p.poly, tx, tz) || atlas.shore(tx, tz) < 12) continue;
+      if (atlas.edgeGrid.near(tx, tz, 16, e => segPoint(tx, tz, e.A.x, e.A.z, e.B.x, e.B.z).d < e.hw + 4)) continue;
+      if (keep.near(tx, tz, 8, q => tx > q.x0 - 3 && tx < q.x1 + 3 && tz > q.z0 - 3 && tz < q.z1 + 3)) continue;
+      tree(tx, tz, r() < 0.45 ? 2 : 0, 0.9 + r() * 0.8);
+    }
+  }
+  for (const b of reserved) if (!b.soft) addSolid(b);
+  // Deck barriers and the columns that hold freeways up.
+  const pillars = [];
+  for (const e of atlas.edges) if (e.deck) {
+    const y = s => e.A.y + (e.B.y - e.A.y) * s / e.len;
+    // Short pieces, so a barrier on a ramp follows the slope instead of walling off whatever passes below.
+    for (const [side, from, to] of e.rails) for (let n = Math.ceil(Math.max((to - from) / 24, Math.abs(y(to) - y(from)) / 0.8)) || 1, i = 0; i < n; i++) {
+      const s0 = from + (to - from) * i / n, s1 = from + (to - from) * (i + 1) / n, o = (e.hw + 0.7) * side, m = (s0 + s1) / 2, x = e.A.x + e.dx * m - e.dz * o, z = e.A.z + e.dz * m + e.dx * o, lo = Math.min(y(s0), y(s1)), low = lo - atlas.terrain(x, z) < 2.5 && !e.bridge && !atlas.edgeGrid.near(x, z, 14, q => q !== e && segPoint(x, z, q.A.x, q.A.z, q.B.x, q.B.z).d < q.hw + (s1 - s0) / 2);
+      addSolid(box(x, z, e.yaw, 0.5, s1 - s0, low ? lo - 4 : lo - 0.6, Math.max(y(s0), y(s1)) + 1.15, { rail: true }));
+    }
+    if (e.bridge) continue;
+    for (let k = Math.ceil((e.phase + 6) / 26); k * 26 - e.phase < e.len; k++) { const s = k * 26 - e.phase; if (s < 0) continue;
+      for (const o of e.hw > 8 ? [-6, 6] : e.hw > 5 ? [-2.6, 2.6] : [0]) { const x = e.A.x + e.dx * s - e.dz * o, z = e.A.z + e.dz * s + e.dx * o, g = atlas.terrain(x, z), h = y(s) - 1.2 - g; if (h < 2.2 || atlas.edgeGrid.near(x, z, 14, q => (!q.deck && segPoint(x, z, q.A.x, q.A.z, q.B.x, q.B.z).d < q.hw + 1.2) || (q.deck && q !== e && Math.min(q.A.y, q.B.y) < y(s) - 1 && segPoint(x, z, q.A.x, q.A.z, q.B.x, q.B.z).d < q.hw + 1.2))) continue; pillars.push({ x, z, y: g - 1, h: h + 1, yaw: e.yaw }); addSolid(box(x, z, e.yaw, 1.5, 1.5, g - 1, g + h)); } }
+  }
+  const trunks = new Grid(20);
+  const signals = [], at = {};
+  const stops = [];
+  for (const n of atlas.nodes) if (n.signal || n.stop) {
+    // At a three-way stop only the side street stops.
+    const out = e => (e.A === n ? 1 : -1), into = n.edges.filter(e => !e.deck && e.w > 0 && legal(e, other(e, n))), stem = n.stop && n.edges.length === 3 ? n.edges.map(e => [e, Math.min(...n.edges.filter(f => f !== e).map(f => (e.dx * f.dx + e.dz * f.dz) * out(e) * out(f)))]).sort((p, q) => q[1] - p[1])[0][0] : null;
+    n.halt = new Set(); for (const e of into) { if (stem && e !== stem) continue; n.halt.add(e);
+      along(e, n, (e.A === n ? e.trimA : e.trimB) + 0.4, -(e.hw + 0.3 + e.sw * 0.17), at); if (atlas.shore(at.x, at.z) < 1) continue;
+      (n.signal ? signals : stops).push({ x: at.x, z: at.z, y: atlas.terrain(at.x, at.z), yaw: Math.atan2(at.dx, -at.dz), dx: at.dx, dz: at.dz, n, e }); }
+  }
+  for (const [type, list] of [['tree', trees], ['lamp', lamps], ['signal', signals], ['stop', stops]]) for (const t of list) { t.type = type; trunks.add(t, t.x, t.z, t.x, t.z); }
+  return { buildings, parts, roofs, trees, lamps, signals, stops, pillars, solids, trunks };
+}

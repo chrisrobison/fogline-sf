@@ -1,0 +1,104 @@
+# Fogline SF
+
+An open-world driving caper on San Francisco's real street map, at half scale. Raw WebGL 2, native ES modules, and a small PHP + SQLite REST API.
+
+**No libraries, no build step, no asset files.** The code you read is the code that runs. Models, facades, sound and music are generated in code; the streets come from the city's own public data.
+
+## Run it
+
+    php -S localhost:8000 -t public dev-router.php
+
+Open http://localhost:8000. You need PHP 8.1 or newer with `pdo_sqlite`, and a browser with WebGL 2. The database creates itself in `storage/` on first use.
+
+The `public/` folder also works on any static host. Without PHP the game saves in the browser and hides nothing but the shared leaderboards.
+
+## Deploy
+
+Point the web server at `public/`. Keep `api/` and `storage/` outside it, and make `storage/` writable by PHP.
+
+- **Apache**: nothing to configure if `AllowOverride` permits `.htaccess` (needs `mod_rewrite` and `mod_setenvif`).
+- **nginx**:
+
+      root /srv/fogline/public;
+      location /api/ {
+          rewrite ^ /api/index.php break;
+          include fastcgi_params;
+          fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
+          fastcgi_pass unix:/run/php/php8.2-fpm.sock;
+      }
+
+Set `FOGLINE_DB` to keep the database somewhere else. Back up by copying that file (use `sqlite3 fogline.sqlite ".backup copy.sqlite"` while live).
+
+## Test
+
+    php tests/api.php        # API, end to end, on a throwaway database
+    node tests/world.mjs     # street network and data files; Node is only used here
+
+## Where things are
+
+    public/index.html, css/     page, menu, HUD
+    public/data/city.json       coast, hills, neighborhoods, parks, bridges
+    public/data/streets.json    every street, made by tools/build-streets.mjs
+    public/data/missions.json   story, races
+    public/data/places.json     shops, hospitals, collectibles
+    public/js/
+      atlas.js      data files -> terrain and road graph       pure, no DOM
+      routes.js     shortest drives, for the GPS and the police  pure, no DOM
+      city.js       fills blocks with buildings, trees, lamps  pure, no DOM
+      landmarks.js  bridges, towers, piers
+      meshes.js     vehicles, people parts, trees; CARS table holds all handling numbers
+      gl.js, shaders.js, render.js   the renderer
+      game.js       owns the world and steps it
+      props.js      trees, lamps and signals you can knock down; POST table holds their strength
+      vehicle.js, people.js, player.js, population.js, police.js, missions.js
+      input.js, audio.js, hud.js, store.js, main.js
+    tools/build-streets.mjs     city data -> streets.json; only for refreshing the map
+    public/api/index.php        front controller, three lines
+    api/core/                   Router, Http, Db, Auth
+    api/routes/                 one file per resource
+
+## The API
+
+The first path segment picks a file: `/api/scores/bridge` includes `api/routes/scores.php`, which returns an array of handlers. The router matches the rest of the path against it. **To add an endpoint, add a file:**
+
+```php
+<?php // api/routes/weather.php  ->  GET /api/weather/{zone}
+return [
+    'GET /{zone}' => fn (Request $req, string $zone): array => ['zone' => $zone, 'fog' => true],
+];
+```
+
+Return an array for a 200, a `Response` for anything else, or throw `HttpError(404, 'Reason')`. Names are limited to `a-z 0-9 -`, so a request can never reach a file outside `routes/`.
+
+| Method and path | Does |
+|---|---|
+| `GET /api/health` | Is the API up |
+| `POST /api/players` | New anonymous player; returns the token once |
+| `GET, PATCH, DELETE /api/players/me` | Read, rename, erase yourself |
+| `GET /api/saves` | List your saves |
+| `GET, PUT, DELETE /api/saves/{slot}` | One save |
+| `GET /api/scores/{race}?limit=10` | Leaderboard |
+| `POST /api/scores` | Submit `{"board": "bridge", "ms": 91234}` |
+
+Send the token as `Authorization: Bearer ...`. Errors are `application/problem+json`. Schema changes go at the end of `MIGRATIONS` in `api/core/Db.php`; existing entries are never edited.
+
+Race times come from the browser, so a determined cheat can post a fake one. The server only rejects impossible times. Fixing that means replaying races on the server, which is not worth it here.
+
+## Changing the city
+
+Coordinates are ten-thousandths of a degree: `[7955, 3928]` is 37.7955 N, 122.3928 W, and the second number grows west. So you can read positions straight off any map.
+
+- `hills`: name, position, real height in metres, radius in metres.
+- `bridges`: name, points, and deck heights in metres. The Golden Gate Bridge and Vista Point are here because the city's file stops at the county line.
+
+Horizontal distances are half of real life (`scale`) and heights 0.72 (`height`), so hills are nearly half again as steep. Run `node tests/world.mjs` after an edit.
+
+### Streets
+
+`streets.json` is made from DataSF's [Streets: Active and Retired](https://data.sfgov.org/d/3psu-pn9h), which the city has dedicated to the public domain (PDDL). To refresh it, export that dataset as CSV and run:
+
+    node tools/build-streets.mjs path/to/export.csv
+
+The game never needs the CSV or the script. The script keeps names, one-way directions and road classes, merges divided roads into one, and guesses widths, which the data does not include. Freeway heights are not in the data either: `raiseDecks` in `atlas.js` works them out. The row format is described in the `_readme` field of the file itself.
+
+A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wanted`, `lose`, `weather`. New step types go in `missions.js`.

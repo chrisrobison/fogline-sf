@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Fogline SF</title>
+<meta name="claude:search" content="Fogline is an open-world 3D driving and crime-caper game set on San Francisco's real street map at half scale, similar to classic sandbox city games. Drive, run, take cars, ride a cable car, outrun police, play six story missions, race for times and pick up taxi fares. Rendered in WebGL with hills, bridges, Victorians, fog and a day and night cycle.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="description" content="An open-world driving caper across San Francisco's real streets, at half scale.">
+<meta name="theme-color" content="#12303a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2312303a'/%3E%3Cpath d='M9 26V6h4v20zm10 0V6h4v20zM9 10h14v3H9zm0 7h14v3H9z' fill='%23e2542f'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/game.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Game view"></canvas>
+
+<div id="hud" hidden>
+  <div class="status">
+    <div id="stars" aria-label="Wanted level"></div>
+    <div id="cash"></div>
+    <div class="sub"><span id="clock"></span><span id="gun"></span></div>
+  </div>
+  <div class="radar"><canvas id="mini"></canvas><div class="bars"><i id="hp"></i><i id="ar"></i></div></div>
+  <div class="where"><div id="speed"></div><div class="sign"><b id="street"></b><span id="hood"></span></div></div>
+  <div id="goal"><span id="timer"></span><span id="objective"></span></div>
+  <div id="prompt"></div>
+  <div id="cross"></div>
+  <div id="toasts" aria-live="polite"></div>
+  <div id="big"><b></b><span></span></div>
+</div>
+<div id="say" hidden><b></b><p></p><small>Press E to continue</small></div>
+<div id="hurt"></div><div id="shade"></div>
+
+<div id="touch" hidden>
+  <div class="stick"><i></i></div>
+  <div class="pads">
+    <button data-k="enter">Car</button><button data-k="action">Use</button><button data-k="fire">Hit</button><button data-k="jump">Jump / brake</button>
+  </div>
+  <div class="tops"><button data-k="pause">Menu</button><button data-k="map">Map</button><button data-k="view">View</button><button data-k="radio">Radio</button><button data-k="job">Fare</button><button data-k="wnext">Weapon</button></div>
+</div>
+
+<div id="map" hidden><canvas id="big-map"></canvas><p>Click a street to set a route. Scroll to zoom, drag to pan, M to close.</p><button id="map-close">Close map</button></div>
+
+<main id="menu">
+  <h1>Fogline</h1>
+  <p id="tag">Forty-nine square miles, forty-eight hills, one stolen cable car.</p>
+  <p id="load">Surveying the hills</p>
+  <nav id="nav" hidden>
+    <button id="go">Play</button>
+    <button id="fresh" hidden>Start over</button>
+    <button data-panel="keys">Controls</button>
+    <button data-panel="boards">Leaderboards</button>
+    <button data-panel="opts">Settings</button>
+  </nav>
+  <section id="keys" hidden>
+    <dl>
+      <dt>W A S D</dt><dd>Walk or drive</dd><dt>Mouse</dt><dd>Look around</dd><dt>F</dt><dd>Get in or out of a car</dd><dt>E</dt><dd>Talk, buy, start, continue</dd>
+      <dt>Space</dt><dd>Jump, or handbrake</dd><dt>Shift</dt><dd>Run</dd><dt>Click</dt><dd>Punch or shoot</dd><dt>Right click</dt><dd>Aim</dd><dt>1 2 3 or Q</dt><dd>Change weapon</dd>
+      <dt>H</dt><dd>Horn, or police siren</dd><dt>R</dt><dd>Next radio station</dd><dt>V</dt><dd>Change camera</dd><dt>T</dt><dd>Taxi fares, in a taxi</dd><dt>M</dt><dd>Map</dd><dt>Esc or P</dt><dd>Pause</dd>
+    </dl>
+    <p>A standard gamepad works too.</p>
+  </section>
+  <section id="boards" hidden><div id="tabs"></div><ol id="scores"></ol></section>
+  <section id="opts" hidden>
+    <label for="o-name">Name on leaderboards</label><input id="o-name" maxlength="20" autocomplete="off">
+    <label for="o-vol">Sound volume</label><input id="o-vol" type="range" min="0" max="1" step="0.05">
+    <label for="o-mus">Radio volume</label><input id="o-mus" type="range" min="0" max="1" step="0.05">
+    <label for="o-sens">Look sensitivity</label><input id="o-sens" type="range" min="0.3" max="2.5" step="0.1">
+    <label for="o-gfx">Graphics</label><select id="o-gfx"><option value="auto">Automatic</option><option value="high">High</option><option value="low">Low</option></select>
+  </section>
+  <p id="net"></p>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
