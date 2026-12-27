@@ -36,7 +36,7 @@ function apply(s) {
 }
 
 function play() { audio.start(); audio.setVolume(opts.vol); audio.music = opts.mus; playing = true; input.live = true; input.flush(); $('menu').hidden = true; $('hud').hidden = false; canvas.focus(); if (matchMedia('(pointer: coarse)').matches && !input.touch) { input.enableTouch($('touch')); document.body.classList.add('touch'); } if (input.touch) $('touch').hidden = false; else try { canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* click to look instead */ }
-  if (!game.greeted) { game.greeted = true; if (!game.missions.done.size) { hud.toast('F to get in the green car'); hud.toast('Mags is waiting at the yellow light'); } } }
+  if (!game.greeted) { game.greeted = true; if (!game.missions.done.size) { hud.toast('F to get in the green car'); hud.toast('M for the city map'); hud.toast('Mags is waiting at the yellow light'); } } }
 function pause() { if (!playing) return; playing = false; input.live = false; input.held.clear(); store.save(game); document.exitPointerLock?.(); $('menu').hidden = false; $('hud').hidden = true; $('touch').hidden = true; $('go').textContent = 'Continue'; $('fresh').hidden = false; $('go').focus(); }
 
 /** Advance the world by dt seconds in stable slices. */

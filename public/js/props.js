@@ -7,6 +7,7 @@ const POST = {
   lamp:   { need: 5, tough: 4.5, dmg: 0.7, h: 5.6, r: 0.14 },
   signal: { need: 4.5, tough: 4, dmg: 0.65, h: 3.6, r: 0.14 },
   stop:   { need: 3.5, tough: 1.8, dmg: 0.35, h: 2.6, r: 0.08 },
+  oneway: { need: 3.5, tough: 1.8, dmg: 0.35, h: 2.8, r: 0.08 },
   hedge:  { need: 2, tough: 0.25, dmg: 0, h: 1.2, r: 0.3 },
   street: { need: 5, tough: 4.5, dmg: 0.75, h: 4, r: 0.18 },
   palm:   { need: 8, tough: 8, dmg: 1.05, h: 8, r: 0.3 },

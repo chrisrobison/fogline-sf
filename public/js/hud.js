@@ -5,6 +5,16 @@ import { WEAPONS } from './player.js';
 
 const $ = id => document.getElementById(id);
 
+/** Direction arrows along one-way streets. gap and size are in metres; X and Z place a point on the canvas; k is pixels per metre there. */
+function oneWayArrows(x, edges, gap, size, X, Z, k, col) {
+  x.beginPath(); const r = size * k;
+  for (const e of edges) if (e.one && e.w !== 0 && !e.fwy) for (let s = gap - ((e.phase % gap) + gap + gap / 2) % gap; s < e.len; s += gap) {
+    const u = e.dx * (e.one === 1 ? 1 : -1), v = e.dz * (e.one === 1 ? 1 : -1), px = X(e.A.x + e.dx * s), pz = Z(e.A.z + e.dz * s);
+    x.moveTo(px + u * r, pz + v * r); x.lineTo(px - u * r * 0.7 - v * r * 0.75, pz - v * r * 0.7 + u * r * 0.75); x.lineTo(px - u * r * 0.7 + v * r * 0.75, pz - v * r * 0.7 - u * r * 0.75); x.closePath();
+  }
+  x.fillStyle = col; x.fill();
+}
+
 export class Hud {
   constructor(atlas) { this.atlas = atlas; this.mini = $('mini'); this.big$ = $('big-map'); this.txt = {}; this.zoom = 1; this.ox = this.oz = 0; this.t = 0; this.open = false; this.initMap(); }
   text(id, v) { if (this.txt[id] !== v) { this.txt[id] = v; $(id).textContent = v; } }
@@ -37,6 +47,7 @@ export class Hud {
     const reach = R / k * 1.1; x.fillStyle = '#1d4a57'; x.beginPath(); x.rect(f.x - reach * 2, f.z - reach * 2, reach * 4, reach * 4); for (const p of this.atlas.coast) { p.forEach((q, i) => (i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]))); x.closePath(); } x.fill('evenodd');
     x.fillStyle = '#4c7247'; for (const p of this.atlas.parks) if (p.trees > 0.05) { x.beginPath(); p.poly.forEach((q, i) => (i ? x.lineTo(q[0], q[1]) : x.moveTo(q[0], q[1]))); x.fill(); }
     x.lineCap = 'round'; const seen = new Set(), es = []; this.atlas.edgeGrid.near(f.x, f.z, reach, e => { if (!seen.has(e)) { seen.add(e); es.push(e); } }); x.strokeStyle = '#c9c4b8'; for (const w of [0, 1, 2, 4, 3]) { x.lineWidth = [5, 8, 14, 17, 7][w]; if (w > 2) x.strokeStyle = '#e0a04a'; x.beginPath(); for (const e of es) if (e.w === w) { x.moveTo(e.A.x, e.A.z); x.lineTo(e.B.x, e.B.z); } x.stroke(); }
+    oneWayArrows(x, es, 48, 5.2, v => v, v => v, 1, '#2c4650');
     if (g.missions.path) { x.strokeStyle = '#ff5a8c'; x.lineWidth = 5 / k; x.lineJoin = 'round'; x.beginPath(); g.missions.path.forEach((q, i) => (i ? x.lineTo(q.x, q.z) : x.moveTo(q.x, q.z))); x.stroke(); }
     const dot = (X, Z, r, col, far, label) => { const dx = X - f.x, dz = Z - f.z, L = Math.hypot(dx, dz), lim = (R - 9) / k; let px = dx, pz = dz; if (L > lim) { if (!far) return; px *= lim / L; pz *= lim / L; } x.save(); x.translate(f.x + px, f.z + pz); x.rotate(-a); x.scale(1 / k, 1 / k); x.beginPath(); x.arc(0, 0, r, 0, 7); x.fillStyle = col; x.fill(); x.lineWidth = 1.5; x.strokeStyle = '#0b1f27'; x.stroke(); if (label) { x.fillStyle = '#0b1f27'; x.font = '700 12px sans-serif'; x.textAlign = 'center'; x.fillText(label, 0, 4.3); } x.restore(); };
     for (const b of g.missions.blips()) dot(b.x, b.z, b.label ? 9 : 5.5, b.c, b.far, b.label); for (const v of g.vehicles) if (v.siren) dot(v.x, v.z, 4.5, Math.sin(g.time * 14) > 0 ? '#ff4b4b' : '#5a8cff'); for (const p of g.people) if (p.role === 'cop' && !p.down) dot(p.x, p.z, 3, '#5a8cff');
@@ -52,13 +63,14 @@ export class Hud {
     c.addEventListener('pointerup', e => { if (down && moved <= 6 && this.g) { const x = (e.clientX - c.clientWidth / 2) / this.k + this.ox, z = (e.clientY - c.clientHeight / 2) / this.k + this.oz, q = this.atlas.nearestEdge(x, z, 90), w = this.g.missions.waypoint; this.g.missions.waypoint = !q || (w && dist(w.x, w.z, x, z) < 40) ? null : { x: q.x, z: q.z }; this.g.missions.guide(this.g.focus); this.drawMap(); } down = null; });
     c.addEventListener('wheel', e => { e.preventDefault(); this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * 0.0015), 0.9, 14); this.drawMap(); }, { passive: false }); $('map-close').addEventListener('click', () => this.onClose?.());
   }
-  toggleMap(g, on = !this.open) { this.open = on; this.g = g; $('map').hidden = !on; if (on) { document.exitPointerLock?.(); this.zoom = 3.2; this.ox = g.focus.x; this.oz = g.focus.z; this.drawMap(); } }
+  toggleMap(g, on = !this.open) { this.open = on; this.g = g; $('map').hidden = !on; if (!on) g.input.holdMouse(); else { g.input.freeMouse(); this.zoom = 3.2; this.ox = g.focus.x; this.oz = g.focus.z; this.drawMap(); } }
   drawMap() {
     const c = this.big$, d = Math.min(devicePixelRatio || 1, 2), W = c.clientWidth, H = c.clientHeight, b = this.atlas.bounds, g = this.g; c.width = W * d; c.height = H * d; const x = c.getContext('2d'), k = this.k = Math.min(W / (b.x1 - b.x0), H / (b.z1 - b.z0)) * this.zoom; this.ox = clamp(this.ox, b.x0, b.x1); this.oz = clamp(this.oz, b.z0, b.z1);
     const X = v => (v - this.ox) * k + W / 2, Z = v => (v - this.oz) * k + H / 2, poly = p => { x.beginPath(); p.forEach((q, i) => (i ? x.lineTo(X(q[0]), Z(q[1])) : x.moveTo(X(q[0]), Z(q[1])))); x.closePath(); x.fill(); };
     x.scale(d, d); x.fillStyle = '#1d4a57'; x.fillRect(0, 0, W, H); x.fillStyle = '#e9e0cd'; this.atlas.coast.forEach(poly); for (const p of this.atlas.parks) { x.fillStyle = p.name === 'Ocean Beach' ? '#f0d9a4' : '#b9cf9c'; poly(p.poly); }
     x.lineCap = 'round'; for (const w of [0, 1, 2, 4, 3]) for (const pass of [0, 1]) { if (w === 0 && this.zoom < 1.6) continue; x.strokeStyle = pass ? (w > 2 ? '#f0b04c' : w === 2 ? '#fff3cf' : '#ffffff') : w > 2 ? '#9a6420' : '#a99c84'; x.lineWidth = Math.max((pass ? 0.8 : 1.4) + (w === 2 || w === 3 ? 1 : 0), [7, 11, 17, 21, 8][w] * k + (pass ? 0 : 1.5)); x.beginPath(); for (const e of this.atlas.edges) if (e.w === w) { x.moveTo(X(e.A.x), Z(e.A.z)); x.lineTo(X(e.B.x), Z(e.B.z)); } x.stroke(); }
     x.strokeStyle = '#e2542f'; x.lineWidth = Math.max(3, 14 * k); x.beginPath(); for (const e of this.atlas.edges) if (e.bridge && e.deck) { x.moveTo(X(e.A.x), Z(e.A.z)); x.lineTo(X(e.B.x), Z(e.B.z)); } x.stroke();
+    if (k > 0.3) { const m = 70 / k; oneWayArrows(x, this.atlas.edges.filter(e => Math.abs((e.A.x + e.B.x) / 2 - this.ox) * k < W / 2 + e.len * k && Math.abs((e.A.z + e.B.z) / 2 - this.oz) * k < H / 2 + e.len * k), clamp(m, 30, 160), clamp(5.5 / k, 3, 12), X, Z, k, '#7a5f3a'); }
     if (g.missions.path) { x.strokeStyle = '#d61f5f'; x.lineWidth = 5; x.lineJoin = 'round'; x.beginPath(); g.missions.path.forEach((q, i) => (i ? x.lineTo(X(q.x), Z(q.z)) : x.moveTo(X(q.x), Z(q.z)))); x.stroke(); }
     x.textAlign = 'center'; const F = '"Avenir Next Condensed","Roboto Condensed","Arial Narrow",sans-serif', placed = [], fits = (X0, Z0, w, h) => { if (placed.some(p => Math.abs(p[0] - X0) < (p[2] + w) / 2 && Math.abs(p[1] - Z0) < (p[3] + h) / 2)) return false; placed.push([X0, Z0, w, h]); return true; };
     x.lineWidth = 4; x.lineJoin = 'round'; x.strokeStyle = '#e9e0cdd0'; x.font = `700 ${clamp(9 + 3 * this.zoom, 12, 20)}px ${F}`; for (const z of this.atlas.zones) { const px = X(z.x), pz = Z(z.z), w = x.measureText(z.name).width; if (px < -90 || px > W + 90 || pz < 0 || pz > H || !fits(px, pz, w + 10, 22)) continue; x.strokeText(z.name, px, pz); x.fillStyle = '#12303a'; x.fillText(z.name, px, pz); }

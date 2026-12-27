@@ -13,8 +13,11 @@ export class Input {
     canvas.addEventListener('mousedown', e => { if (this.touch) return; if (!this.locked && canvas.requestPointerLock) { try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* drag still works */ } } this.press(e.button === 2 ? 'aim' : e.button === 0 ? 'fire' : 'x'); this.drag = true; });
     addEventListener('mouseup', e => { this.held.delete(e.button === 2 ? 'aim' : 'fire'); this.drag = false; }); canvas.addEventListener('contextmenu', e => e.preventDefault());
     addEventListener('mousemove', e => { if (this.locked || this.drag) { this.dx += clamp(e.movementX, -120, 120); this.dy += clamp(e.movementY, -120, 120); } }); canvas.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > 20) this.edge.add('wnext'); }, { passive: true });
-    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === canvas; if (was && !this.locked && this.live) this.edge.add('pause'); });
+    document.addEventListener('pointerlockchange', () => { const was = this.locked; this.locked = document.pointerLockElement === canvas; if (was && !this.locked && this.live && !this.letGo) this.edge.add('pause'); this.letGo = false; });
   }
+  /** Free the mouse without that counting as Escape, which pauses the game. */
+  freeMouse() { if (document.pointerLockElement) { this.letGo = true; document.exitPointerLock(); } }
+  holdMouse() { if (!this.touch) try { this.canvas.requestPointerLock?.()?.catch?.(() => {}); } catch { /* click to look instead */ } }
   press(k) { this.held.add(k); this.edge.add(k); }
   hit(k) { return this.edge.has(k); }
   down(k) { return this.held.has(k); }

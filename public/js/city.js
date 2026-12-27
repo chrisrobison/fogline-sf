@@ -183,6 +183,18 @@ const walk = 0.3 + e.sw * 0.17, run = (gap, start, f) => { for (let k = Math.max
       along(e, n, (e.A === n ? e.trimA : e.trimB) + 0.4, -(e.hw + 0.3 + e.sw * 0.17), at); if (atlas.shore(at.x, at.z) < 1) continue;
       (n.signal ? signals : stops).push({ x: at.x, z: at.z, y: atlas.terrain(at.x, at.z), yaw: Math.atan2(at.dx, -at.dz), dx: at.dx, dz: at.dz, n, e }); }
   }
-  for (const [type, list] of [['tree', trees], ['lamp', lamps], ['signal', signals], ['stop', stops]]) for (const t of list) { t.type = type; trunks.add(t, t.x, t.z, t.x, t.z); }
-  return { buildings, parts, roofs, trees, lamps, signals, stops, pillars, solids, trunks };
+  // One-way signs stand where a cross street meets the road, pointing the way it runs.
+  const oneways = [];
+  for (const n of atlas.nodes) if (!n.joint && !n.deck && n.edges.length > 1) for (const e of n.edges) {
+    if (!e.one || e.deck || e.fwy || e.w === 0 || e.len < 14 || !n.edges.some(q => q !== e && !q.deck && Math.abs(q.dx * e.dx + q.dz * e.dz) < 0.75)) continue;
+    const leaves = legal(e, n); if (!leaves && n.edges.some(q => q !== e && q.name === e.name && legal(q, n))) continue;   // one per junction is plenty
+    // The left corner of a road you may enter has no stop sign; at the other end step back from the cross street's.
+    along(e, n, (e.A === n ? e.trimA : e.trimB) + (leaves ? 0.9 : 3.6), (e.hw + 0.3 + e.sw * 0.17) * (leaves ? -1 : 1), at); if (atlas.shore(at.x, at.z) < 1) continue;
+    const k = leaves ? 1 : -1; oneways.push({ x: at.x, z: at.z, y: atlas.terrain(at.x, at.z), yaw: Math.atan2(at.dx * k, -at.dz * k) - Math.PI / 2, e });
+  }
+  // Nobody plants a tree in front of a sign.
+  const seen = new Grid(20); for (const q of [...stops, ...signals, ...oneways]) seen.add(q, q.x, q.z, q.x, q.z);
+  for (let i = trees.length; i--;) { const t = trees[i]; if (t.s > 0.5 && seen.near(t.x, t.z, 7, q => Math.hypot(q.x - t.x, q.z - t.z) < 7)) { trees[i] = trees.at(-1); trees.pop(); } }
+  for (const [type, list] of [['oneway', oneways], ['tree', trees], ['lamp', lamps], ['signal', signals], ['stop', stops]]) for (const t of list) { t.type = type; trunks.add(t, t.x, t.z, t.x, t.z); }
+  return { buildings, parts, roofs, trees, lamps, signals, stops, oneways, pillars, solids, trunks };
 }

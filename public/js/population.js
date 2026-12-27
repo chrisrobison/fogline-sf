@@ -133,7 +133,7 @@ export class Population {
   }
 
   drawSignals(R, f) {
-    for (const p of this.near(f, 'stops')) if (!p.down) { p.m ||= pose(mat(), p.x, p.y + 0.1, p.z, p.yaw); p.mesh = 'stop'; R.draw('stop', p.m); }
+    for (const [list, mesh] of [['stops', 'stop'], ['oneways', 'oneway']]) for (const p of this.near(f, list)) if (!p.down) { p.m ||= pose(mat(), p.x, p.y + 0.1, p.z, p.yaw); p.mesh = mesh; R.draw(mesh, p.m); }
     for (const p of this.near(f, 'signals')) {
       p.m ||= pose(mat(), p.x, p.y + 0.1, p.z, p.yaw); p.mesh = 'signal'; if (p.down) continue; R.draw('signal', p.m);
       const s = signalFor(p.n, p.e, this.g.time), c = s === 'g' ? [0.1, 1, 0.45] : s === 'y' ? [1, 0.65, 0.1] : [1, 0.1, 0.06], y = p.y + (s === 'g' ? 2.98 : s === 'y' ? 3.25 : 3.52), x = p.x + p.dx * 0.25, z = p.z + p.dz * 0.25;

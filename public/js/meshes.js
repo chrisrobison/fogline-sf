@@ -5,6 +5,11 @@ import { TAU } from './math.js';
 export const MAT = { plain: 0, paint: 1, glass: 2, head: 3, tail: 4, red: 5, blue: 6, leaf: 7, lamp: 8, tint: 10 };
 const C = { black: [0.07, 0.07, 0.08], dark: [0.16, 0.17, 0.18], grey: [0.5, 0.51, 0.53], chrome: [0.78, 0.79, 0.8], white: [1, 1, 1], wood: [0.45, 0.27, 0.14] };
 
+/** Strokes for the few letters the city's signs need, on a grid 4 wide and 6 high. */
+const GLYPH = { S: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 4, 1, 3, 3, 3, 4, 2, 4, 1, 3, 0, 1, 0, 0, 1]], T: [[0, 6, 4, 6], [2, 6, 2, 0]], O: [[1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5, 4, 1, 3, 0, 1, 0]], P: [[0, 0, 0, 6, 3, 6, 4, 5, 4, 4, 3, 3, 0, 3]], N: [[0, 0, 0, 6, 4, 0, 4, 6]], E: [[4, 0, 0, 0, 0, 6, 4, 6], [0, 3, 3, 3]], W: [[0, 6, 1, 0, 2, 4, 3, 0, 4, 6]], A: [[0, 0, 2, 6, 4, 0], [0.8, 2, 3.2, 2]], Y: [[0, 6, 2, 3, 4, 6], [2, 3, 2, 0]] };
+/** Maps [right, up] as a reader sees them onto a plate facing z = side, at height y. lift stacks layers. */
+const face = (side, y, z) => lift => ([u, v]) => [u * side, y + v, z + lift * side];
+
 class Builder {
   constructor() { this.v = []; this.i = []; }
   quad(a, b, c, d, col, m) { this.tri(a, b, c, col, m); this.tri(a, c, d, col, m); }
@@ -45,6 +50,16 @@ class Builder {
     return this;
   }
   blob(cx, cy, cz, rx, ry, col, m, seg = 7) { const N = 4, pr = []; for (let k = 0; k <= N; k++) { const a = -Math.PI / 2 + Math.PI * k / N; pr.push([Math.cos(a) * rx, cy + Math.sin(a) * ry]); } return this.lathe(pr, seg, col, m, cx, cz); }
+  /** Flat polygon given as [right, up] pairs on a sign face, turned to face outwards whatever its winding. */
+  poly(p, f, col) { const q = p.map(f), area = p.reduce((s, a, i) => { const c = p[(i + 1) % p.length]; return s + a[0] * c[1] - c[0] * a[1]; }, 0); if (area < 0) q.reverse(); for (let i = 1; i + 1 < q.length; i++) this.tri(q[0], q[i], q[i + 1], col, 0); return this; }
+  /** Sign lettering: each stroke is one quad. h is the letter height, centred on (u, v). */
+  text(str, f, u, v, h, col) {
+    const k = h / 6, step = 5.6 * k, x0 = u - (str.length * step - 1.6 * k) / 2, w = 0.55 * k;
+    [...str].forEach((c, n) => { for (const line of GLYPH[c] || []) for (let i = 0; i + 3 < line.length; i += 2) {
+      const [a, b, c1, d] = line.slice(i, i + 4), l = Math.hypot(c1 - a, d - b), dx = (c1 - a) / l * w, dy = (d - b) / l * w, X = x0 + n * step, P = (p, q, s, t) => [X + p * k + s, v + (q - 3) * k + t];
+      this.poly([P(a, b, -dx - dy, -dy + dx), P(a, b, -dx + dy, -dy - dx), P(c1, d, dx + dy, dy - dx), P(c1, d, dx - dy, dy + dx)], f, col); } });
+    return this;
+  }
   done() { return { v: new Float32Array(this.v), i: new Uint32Array(this.i) }; }
 }
 
@@ -154,8 +169,12 @@ export function buildMeshes() {
   m.tree2 = B(b => { b.lathe([[0.32, 0], [0.16, 4.5]], 5, bark, 0); for (const [x, y, z, r] of [[0, 6.3, 0, 2.3], [1.3, 5.1, 0.7, 1.7], [-1.4, 5.5, -0.5, 1.6], [0.2, 7.2, -0.4, 1.4]]) b.blob(x, y, z, r, r * 0.45, [0.16, 0.33, 0.2], MAT.leaf); });
   m.lamp = B(b => { b.lathe([[0.13, 0], [0.09, 0.7], [0.055, 5.6]], 5, [0.2, 0.24, 0.24], 0); b.box(-0.04, 0.04, 5.5, 5.58, -1.5, 0.05, [0.2, 0.24, 0.24], 0); b.box(-0.12, 0.12, 5.4, 5.5, -1.75, -1.2, C.white, MAT.lamp); });
   m.signal = B(b => { b.lathe([[0.09, 0], [0.07, 3.6]], 5, C.dark, 0); b.box(-0.17, 0.17, 2.7, 3.6, -0.17, 0.17, C.black, 0); });
-  m.stop = B(b => { b.lathe([[0.04, 0], [0.04, 2.7]], 5, C.grey, 0); const P = (r, z, k) => [Math.sin((k + 0.5) / 8 * TAU) * r, 2.42 + Math.cos((k + 0.5) / 8 * TAU) * r, z], red = [0.75, 0.07, 0.07];
-    for (let k = 0; k < 8; k++) { b.tri([0, 2.42, -0.07], P(0.4, -0.07, k), P(0.4, -0.07, k + 1), [0.9, 0.9, 0.9], 0); b.tri([0, 2.42, -0.075], P(0.36, -0.075, k), P(0.36, -0.075, k + 1), red, 0); b.tri([0, 2.42, -0.05], P(0.4, -0.05, k + 1), P(0.4, -0.05, k), C.grey, 0); } b.box(-0.24, 0.24, 2.37, 2.47, -0.085, -0.076, C.white, 0); });
+  m.stop = B(b => { const Y = 2.45, front = face(-1, Y, -0.07), back = face(1, Y, -0.045), oct = r => Array.from({ length: 8 }, (_, k) => [Math.sin((k + 0.5) / 8 * TAU) * r, Math.cos((k + 0.5) / 8 * TAU) * r]);
+    b.lathe([[0.04, 0], [0.04, 2.85]], 5, C.grey, 0); b.poly(oct(0.5), back(0), C.grey); b.poly(oct(0.5), front(0), C.white); b.poly(oct(0.46), front(0.008), [0.72, 0.04, 0.05]); b.text('STOP', front(0.016), 0, 0, 0.22, C.white); });
+  // Local +x is the way traffic flows; both sides of the plate point there.
+  m.oneway = B(b => { b.lathe([[0.04, 0], [0.04, 2.95]], 5, C.grey, 0); b.box(-0.62, 0.62, 2.5, 2.9, -0.02, 0.02, C.black, 0, 0, 0);
+    for (const k of [-1, 1]) { const f = face(k, 2.7, 0.045 * k), a = k, P = [[-0.57, -0.1], [0.27, -0.1], [0.27, -0.17], [0.57, 0], [0.27, 0.17], [0.27, 0.1], [-0.57, 0.1]].map(([u, v]) => [u * a, v]);
+      b.poly([[-0.62, -0.2], [0.62, -0.2], [0.62, 0.2], [-0.62, 0.2]], f(0), C.black); b.poly([P[0], P[1], P[5], P[6]], f(0.006), C.white); b.poly([P[2], P[3], P[4]], f(0.006), C.white); b.text('ONE WAY', f(0.012), -0.1 * a, 0, 0.125, C.black); } });
   m.gun = B(b => { b.box(-0.02, 0.02, 0, 0.07, -0.24, 0.02, C.dark, 0); b.box(-0.02, 0.02, -0.1, 0.02, -0.03, 0.03, C.black, 0); });
   m.crate = B(b => { b.box(-0.35, 0.35, 0, 0.5, -0.25, 0.25, C.white, MAT.tint); b.box(-0.37, 0.37, 0.2, 0.3, -0.27, 0.27, C.white, 0); });
   m.boat = B(b => { b.loft([[-9, 0.4, 2, 0.2, 0.6], [-4, -0.4, 1.7, 2, 2.6], [8, -0.4, 1.6, 2.2, 2.6]], C.white, MAT.tint); b.box(-1.6, 1.6, 1.6, 4, -2, 5, [0.9, 0.9, 0.9], 0, 0.2, 0.3); });
