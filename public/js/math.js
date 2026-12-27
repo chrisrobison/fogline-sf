@@ -58,6 +58,19 @@ export class Grid {
   }
 }
 
+/** Is (x, z) inside a polygon of [x, z] points? */
+export function inPoly(p, x, z) { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const [ax, az] = p[i], [bx, bz] = p[j]; if ((az > z) !== (bz > z) && x < (bx - ax) * (z - az) / (bz - az) + ax) c = !c; } return c; }
+/** Ear clipping. Takes a simple polygon with positive shoelace area; returns index triples. */
+export function triangulate(p) {
+  const v = p.map((_, i) => i), out = [], cross = (a, b, c) => (p[b][0] - p[a][0]) * (p[c][1] - p[a][1]) - (p[b][1] - p[a][1]) * (p[c][0] - p[a][0]);
+  for (let guard = p.length * p.length; v.length > 3 && guard--;) {
+    let cut = -1; for (let i = 0; i < v.length && cut < 0; i++) { const a = v[(i + v.length - 1) % v.length], b = v[i], c = v[(i + 1) % v.length]; if (cross(a, b, c) <= 1e-9) continue; if (!v.some(k => k !== a && k !== b && k !== c && cross(a, b, k) >= 0 && cross(b, c, k) >= 0 && cross(c, a, k) >= 0)) cut = i; }
+    if (cut < 0) cut = v.findIndex((b, i) => Math.abs(cross(v[(i + v.length - 1) % v.length], b, v[(i + 1) % v.length])) < 1e-6);   // a flat corner, or a shape that crosses itself
+    if (cut < 0) cut = 0; out.push(v[(cut + v.length - 1) % v.length], v[cut], v[(cut + 1) % v.length]); v.splice(cut, 1);
+  }
+  if (v.length === 3) out.push(...v); return out;
+}
+
 // --- column-major 4x4 matrices -------------------------------------------------
 
 export const mat = () => new Float32Array(16);

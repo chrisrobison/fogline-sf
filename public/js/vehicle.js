@@ -1,7 +1,7 @@
 // Arcade vehicle physics: one integrator for the player, traffic, police and wrecks.
 import { CARS } from './meshes.js';
 import { girth } from './props.js';
-import { mat, pose, limb, clamp, damp, lerp } from './math.js';
+import { mat, pose, limb, clamp, damp, lerp, segPoint, inPoly } from './math.js';
 
 const G = 13;
 const PAINT = [[0.62, 0.08, 0.08], [0.10, 0.22, 0.45], [0.75, 0.76, 0.78], [0.13, 0.14, 0.15], [0.82, 0.80, 0.74], [0.16, 0.34, 0.26], [0.78, 0.45, 0.12], [0.35, 0.45, 0.55], [0.45, 0.18, 0.30], [0.85, 0.72, 0.30]];
@@ -92,6 +92,12 @@ export class Vehicle {
 /** Circle vs oriented box: null or {nx, nz, d}. */
 export function circleBox(px, pz, r, b) {
   if (px < b.x0 - r || px > b.x1 + r || pz < b.z0 - r || pz > b.z1 + r) return null;
+  if (b.poly) { // nearest wall of a real outline
+    let best = null; for (let p = b.poly, i = 0, j = p.length - 1; i < p.length; j = i++) { const q = segPoint(px, pz, p[j][0], p[j][1], p[i][0], p[i][1]); if (!best || q.d < best.d) { best = q; best.j = j; best.i = i; } }
+    const within = inPoly(b.poly, px, pz); if (!within && best.d > r) return null;
+    if (best.d < 1e-4) { const p = b.poly, dx = p[best.i][0] - p[best.j][0], dz = p[best.i][1] - p[best.j][1], l = Math.hypot(dx, dz) || 1; return { nx: dz / l, nz: -dx / l, d: r }; }
+    const k = within ? -1 : 1; return { nx: (px - best.x) / best.d * k, nz: (pz - best.z) / best.d * k, d: r - best.d * k };
+  }
   const dx = px - b.x, dz = pz - b.z, u = dx * b.c + dz * b.s, v = -dx * b.s + dz * b.c, hu = b.w / 2, hv = b.d / 2, cu = clamp(u, -hu, hu), cv = clamp(v, -hv, hv);
   let nu = u - cu, nv = v - cv, q = Math.hypot(nu, nv), d;
   if (q > r) return null;

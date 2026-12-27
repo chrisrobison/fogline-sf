@@ -1,5 +1,5 @@
 // Fills the blocks: buildings, street trees, lamps, and collision boxes. Pure and deterministic.
-import { Grid, rng, segPoint, clamp, pick } from './math.js';
+import { Grid, rng, segPoint, clamp, pick, inPoly } from './math.js';
 import { inside, along, legal, other } from './atlas.js';
 
 const hex = h => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
@@ -31,6 +31,13 @@ export function overlap(a, b, m = 0) {
   }
   return true;
 }
+/** Does box a, grown by m, touch the outline of b? */
+function touches(a, b, m) {
+  if (a.x1 + m < b.x0 || b.x1 + m < a.x0 || a.z1 + m < b.z0 || b.z1 + m < a.z0) return false;
+  const hw = a.w / 2 + m, hd = a.d / 2 + m, L = b.poly.map(([x, z]) => [(x - a.x) * a.c + (z - a.z) * a.s, (z - a.z) * a.c - (x - a.x) * a.s]);
+  for (let i = 0, j = L.length - 1; i < L.length; j = i++) { let t0 = 0, t1 = 1; for (const [k, h] of [[0, hw], [1, hd]]) { const p = L[j][k], d = L[i][k] - p; if (Math.abs(d) < 1e-9) { if (Math.abs(p) > h) t1 = -1; continue; } const u = (-h - p) / d, v = (h - p) / d; t0 = Math.max(t0, Math.min(u, v)); t1 = Math.min(t1, Math.max(u, v)); } if (t0 <= t1) return true; }
+  return inPoly(b.poly, a.x, a.z);
+}
 function roadBlocks(b, e, m) {
   // Distance from an edge's centreline to the box, sampled in the box's own frame.
   const q = segPoint(b.x, b.z, e.A.x, e.A.z, e.B.x, e.B.z);
@@ -47,16 +54,28 @@ function roadBlocks(b, e, m) {
 /** Shapes to try on a lot, [depth, width] factors: real blocks are often shallower than a building would like. */
 const FITS = [[1, 1], [0.72, 1], [0.52, 1], [0.6, 0.62], [0.42, 0.8]];
 
-/** @param reserved boxes kept clear for landmarks */
-export function buildCity(atlas, reserved = []) {
+/**
+ * @param reserved boxes kept clear for landmarks
+ * @param real data/buildings.json and data/buildings-osm.json: true outlines for part of the city
+ */
+export function buildCity(atlas, reserved = [], real = []) {
   const r = rng(415), solids = new Grid(40), buildings = [], parts = [], roofs = [], trees = [], lamps = [];
   const addSolid = b => solids.add(b, b.x0, b.z0, b.x1, b.z1);
   const keep = new Grid(40); for (const b of reserved) keep.add(b, b.x0, b.z0, b.x1, b.z1);
   const free = (b, m) => {
     if (atlas.shore(b.x, b.z) < 14) return false;
     if (keep.near(b.x, b.z, 30, q => overlap(b, q, 1))) return false;
-    if (solids.near(b.x, b.z, Math.max(b.w, b.d) / 2 + 2, q => overlap(b, q, m))) return false;
+    if (solids.near(b.x, b.z, Math.max(b.w, b.d) / 2 + 2, q => (q.poly ? touches(b, q, m) : overlap(b, q, m)))) return false;
     return !atlas.edgeGrid.near(b.x, b.z, 30, e => roadBlocks(b, e, e.fwy ? 1.5 : e.sw - 0.15));
+  };
+
+  const shapes = []; for (const f of real) placeReal(f.rows);
+  const small = real.find(f => f.low);
+  /** Height of the small buildings really found here; 0 for open ground, null outside the surveyed area. */
+  const surveyed = (x, z) => {
+    if (!small) return null; const [x0, z0, x1, z1] = small.area; if (x < x0 || x > x1 || z < z0 || z > z1) return null;
+    const i = Math.floor((x - x0) / small.cell), j = Math.floor((z - z0) / small.cell), at = (a, b) => (a < 0 || b < 0 || a >= small.across ? 0 : small.low[b * small.across + a] || 0), here = at(i, j); if (here) return here / 10;
+    return Math.max(at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)) / 10;
   };
 
   // Avenues first so the best corners go to the big streets.
@@ -75,13 +94,33 @@ export function buildCity(atlas, reserved = []) {
           const x = e.A.x + e.dx * (s + w / 2) - e.dz * off * side, z = e.A.z + e.dz * (s + w / 2) + e.dx * off * side;
           const b = box(x, z, front, w - 0.12, d * f, 0, 0);
           const park = atlas.parkAt(x, z);
-          if (!park && free(b, -0.05)) { placed = b; break; }
+          if (!park && (b.known = surveyed(x, z)) !== 0 && free(b, -0.05)) { placed = b; break; }
         }
         if (!placed) { s += 4; first = true; continue; }
         const corner = first || s + w > e.len - 18; first = false;
         raise(placed, zone, corner);
         s += w;
       }
+    }
+  }
+
+  /** Real buildings: rows that share a number are parts of one building and stand on the same ground. */
+  function placeReal(rows) {
+    for (let i = 0; i < rows.length;) {
+      const set = []; for (const id = rows[i][2]; i < rows.length && rows[i][2] === id; i++) { const q = rows[i], poly = []; let x = 0, z = 0; for (let k = 3; k < q.length; k += 2) { x += q[k]; z += q[k + 1]; poly.push([x / 10, z / 10]); }
+        let a = 0; poly.forEach((p, k) => { const n = poly[(k + 1) % poly.length]; a += p[0] * n[1] - n[0] * p[1]; }); if (a < 0) poly.reverse();
+        const xs = poly.map(p => p[0]), zs = poly.map(p => p[1]); set.push({ poly, area: Math.abs(a / 2), h: q[0] / 10, from: q[1] / 10, x0: Math.min(...xs), x1: Math.max(...xs), z0: Math.min(...zs), z1: Math.max(...zs) }); }
+      if (set.some(b => reserved.some(q => touches(q, b, 0.5)))) continue;
+      let lo = 1e9, hi = -1e9; for (const b of set) for (const p of b.poly) { const y = atlas.terrain(...p); lo = Math.min(lo, y); hi = Math.max(hi, y); }
+      const big = set.reduce((p, q) => (q.area > p.area ? q : p)), top = Math.max(...set.map(b => b.h)), x = (big.x0 + big.x1) / 2, z = (big.z0 + big.z1) / 2, zone = atlas.zoneAt(x, z).style, seed = r();
+      const st = top > 22 ? (r() < 0.4 ? 'glass' : 'tower') : zone === 'ware' ? 'ware' : top < 9 && big.area < 420 ? 'shop' : 'mid', col = pick(PALETTE[st === 'glass' ? 'tower' : st], r);
+      for (const b of set) {
+        Object.assign(b, { x, z, y0: b.from ? hi + b.from : lo - 1, y1: hi + b.h, base: hi, style: STYLE[st], kind: st, col, seed }); shapes.push(b);
+        if (b.y0 < hi + 6) { addSolid(b); buildings.push(b); }
+        // Each wall knows whether it faces a street: that is where the shopfronts and doors go.
+        b.front = b.poly.map((p, k) => { const n = b.poly[(k + 1) % b.poly.length], l = Math.hypot(n[0] - p[0], n[1] - p[1]) || 1, mx = (p[0] + n[0]) / 2 + (n[1] - p[1]) / l * 2, mz = (p[1] + n[1]) / 2 - (n[0] - p[0]) / l * 2; return !!atlas.edgeGrid.near(mx, mz, 20, e => !e.deck && segPoint(mx, mz, e.A.x, e.A.z, e.B.x, e.B.z).d < e.hw + e.sw + 2); });
+      }
+      const w = Math.sqrt(big.area) * 0.32; if (set.length < 3 && top > 12 && w > 3 && inPoly(big.poly, x - w, z - w) && inPoly(big.poly, x + w, z + w)) parts.push({ x, z, yaw: 0, c: 1, s: 0, w, d: w, y0: big.y1, y1: big.y1 + 2.6, style: STYLE.plain, col: [0.42, 0.43, 0.44], seed, base: hi });
     }
   }
 
@@ -93,6 +132,7 @@ export function buildCity(atlas, reserved = []) {
     }
     let style = zone.style; if (style === 'vic' && corner && r() < 0.55) style = 'shop';
     let h = zone.lo + (zone.hi - zone.lo) * (style === 'tower' ? r() ** 1.7 : r());
+    if (b.known) { h = clamp(b.known * (0.9 + 0.2 * r()), 6, 24); if (style === 'tower') style = h > 12 ? 'mid' : 'shop'; }
     const floor = style === 'tower' ? 3.8 : 3.2; h = Math.round(h / floor) * floor + 0.6;
     b.y0 = lo - 1; b.y1 = hi + h; b.base = hi; b.style = style;
     b.col = pick(PALETTE[style], r); b.seed = r();
@@ -196,5 +236,5 @@ const walk = 0.3 + e.sw * 0.17, run = (gap, start, f) => { for (let k = Math.max
   const seen = new Grid(20); for (const q of [...stops, ...signals, ...oneways]) seen.add(q, q.x, q.z, q.x, q.z);
   for (let i = trees.length; i--;) { const t = trees[i]; if (t.s > 0.5 && seen.near(t.x, t.z, 7, q => Math.hypot(q.x - t.x, q.z - t.z) < 7)) { trees[i] = trees.at(-1); trees.pop(); } }
   for (const [type, list] of [['oneway', oneways], ['tree', trees], ['lamp', lamps], ['signal', signals], ['stop', stops]]) for (const t of list) { t.type = type; trunks.add(t, t.x, t.z, t.x, t.z); }
-  return { buildings, parts, roofs, trees, lamps, signals, stops, oneways, pillars, solids, trunks };
+  return { buildings, shapes, parts, roofs, trees, lamps, signals, stops, oneways, pillars, solids, trunks };
 }

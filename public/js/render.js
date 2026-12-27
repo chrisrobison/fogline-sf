@@ -2,7 +2,7 @@
 import { program, buffer, attribs } from './gl.js';
 import * as S from './shaders.js';
 import { buildMeshes } from './meshes.js';
-import { mat, mul, perspective, ortho, lookAt, pose, clamp, lerp, smooth, segPoint, TAU } from './math.js';
+import { mat, mul, perspective, ortho, lookAt, pose, clamp, lerp, smooth, segPoint, triangulate, TAU } from './math.js';
 
 const CHUNK = 240, SHADOW = 2048, FRAME_FLOATS = 32 + 28;
 const MODEL_LAYOUT = [[0, 3], [1, 3], [2, 4]], INST_LAYOUT = [[4, 4], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4]], INST = 24;
@@ -15,7 +15,7 @@ export class Renderer {
     this.prog = {
       terrain: program(gl, S.terrainVS, S.terrainFS), road: program(gl, S.roadVS, S.roadFS), build: program(gl, S.buildVS, S.buildFS), model: program(gl, S.modelVS, S.modelFS),
       water: program(gl, S.waterVS, S.waterFS), sky: program(gl, S.skyVS, S.skyFS), sprite: program(gl, S.spriteVS, S.spriteFS),
-      buildD: program(gl, S.buildVS, S.depthFS), modelD: program(gl, S.modelVS, S.depthFS),
+      buildD: program(gl, S.buildVS, S.depthFS), shape: program(gl, S.shapeVS, S.buildFS), shapeD: program(gl, S.shapeVS, S.depthFS), modelD: program(gl, S.modelVS, S.depthFS),
     };
     this.uInv = gl.getUniformLocation(this.prog.sky, 'uInv'); this.uZen = gl.getUniformLocation(this.prog.sky, 'uZen');
     this.uOut = gl.getUniformLocation(this.prog.road, 'uOut'); this.uOutN = gl.getUniformLocation(this.prog.road, 'uOutN'); gl.useProgram(this.prog.road); gl.uniform1i(gl.getUniformLocation(this.prog.road, 'uEdges'), 1);
@@ -37,7 +37,7 @@ export class Renderer {
       this.mesh[name] = { v, ib, n: m.i.length, vao, inst, data: new Float32Array(INST * 16), count: 0 };
     }
     gl.bindVertexArray(null);
-    this.chunks = new Map(); this.buildTerrain(); this.buildRoads(); this.buildBuildings(city); this.buildProps(city);
+    this.chunks = new Map(); this.buildTerrain(); this.buildRoads(); this.buildBuildings(city); this.buildShapes(city.shapes); this.buildProps(city);
     this.landmarks = this.staticModels(landmarks.inst);
     // sprites
     this.spr = { vao: gl.createVertexArray(), buf: gl.createBuffer(), data: new Float32Array(10 * 4096), n: 0 };
@@ -152,6 +152,25 @@ export class Renderer {
     group(city.roofs, p => [p.x, p.z, p.c, p.s, p.w + 0.3, p.d + 0.3, p.y0, p.y0 + p.h, ...p.col, 8, 0, p.y0], 'roof', pb);
   }
 
+  /** Buildings with real outlines, one vertex buffer per chunk. 40 bytes a vertex. */
+  buildShapes(shapes) {
+    const { gl } = this, by = new Map(), BYTES = 40; for (const b of shapes) { const c = this.chunk(b.x, b.z); let l = by.get(c); if (!l) by.set(c, l = []); l.push(b); c.y1 = Math.max(c.y1, b.y1); }
+    for (const [c, l] of by) {
+      const roofs = l.map(b => triangulate(b.poly)), nv = l.reduce((s, b) => s + b.poly.length * 5, 0), ni = l.reduce((s, b, k) => s + b.poly.length * 6 + roofs[k].length, 0), buf = new ArrayBuffer(nv * BYTES), F = new Float32Array(buf), B = new Uint8Array(buf), I = new Int8Array(buf), idx = new Uint32Array(ni); let v = 0, i = 0;
+      const vert = (b, x, y, z, nx, ny, nz, front, u, w, style) => { const f = v * 10, k = v * BYTES; F[f] = x; F[f + 1] = y; F[f + 2] = z; I[k + 12] = nx * 127; I[k + 13] = ny * 127; I[k + 14] = nz * 127; I[k + 15] = front ? 127 : 0; F[f + 4] = u; F[f + 5] = w; F[f + 6] = b.base; F[f + 7] = b.y1; for (let q = 0; q < 3; q++) B[k + 32 + q] = b.col[q] * 255; B[k + 35] = style; B[k + 36] = b.seed * 255; return v++; };
+      l.forEach((b, k) => {
+        const p = b.poly, n = p.length; for (let q = 0; q < n; q++) { const A = p[q], C = p[(q + 1) % n], w = Math.hypot(C[0] - A[0], C[1] - A[1]), nx = (C[1] - A[1]) / w, nz = -(C[0] - A[0]) / w, st = w < 1.5 ? 6 : b.style;
+          const a = vert(b, A[0], b.y0, A[1], nx, 0, nz, b.front[q], -w / 2, w, st); vert(b, C[0], b.y0, C[1], nx, 0, nz, b.front[q], w / 2, w, st); vert(b, C[0], b.y1, C[1], nx, 0, nz, b.front[q], w / 2, w, st); vert(b, A[0], b.y1, A[1], nx, 0, nz, b.front[q], -w / 2, w, st);
+          idx.set([a, a + 2, a + 1, a, a + 3, a + 2], i); i += 6; }
+        const at = v; for (const q of p) vert(b, q[0], b.y1, q[1], 0, 1, 0, false, 0, 1, b.style); for (let q = 0; q < roofs[k].length; q += 3) { idx[i++] = at + roofs[k][q]; idx[i++] = at + roofs[k][q + 2]; idx[i++] = at + roofs[k][q + 1]; }
+      });
+      c.shape = gl.createVertexArray(); gl.bindVertexArray(c.shape); buffer(gl, F); const at = (loc, n, type, norm, off) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, n, type, norm, BYTES, off); };
+      at(0, 3, gl.FLOAT, false, 0); at(1, 4, gl.BYTE, true, 12); at(4, 4, gl.FLOAT, false, 16); at(5, 4, gl.UNSIGNED_BYTE, true, 32); at(6, 4, gl.UNSIGNED_BYTE, true, 36);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW); c.shapeN = ni;
+    }
+    gl.bindVertexArray(null);
+  }
+
   /** Upload a fixed list of model instances: [{mesh, m, t, p}] -> draw records. */
   staticModels(list) {
     const { gl } = this, by = {}, out = [];
@@ -220,7 +239,7 @@ export class Renderer {
 
     const near = [...this.chunks.values()].filter(c => Math.abs(c.x - fx) < R + 190 && Math.abs(c.z - fz) < R + 190);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo); gl.viewport(0, 0, SHADOW, SHADOW); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 3); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo[1]);
-    gl.useProgram(prog.buildD); for (const c of near) this.drawBuildings(c); gl.useProgram(prog.modelD); for (const c of near) this.drawStatic(c.props); this.drawDynamic(); this.drawStatic(this.landmarks); gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.useProgram(prog.buildD); for (const c of near) this.drawBuildings(c); gl.useProgram(prog.shapeD); for (const c of near) this.drawShapes(c); gl.useProgram(prog.modelD); for (const c of near) this.drawStatic(c.props); this.drawDynamic(); this.drawStatic(this.landmarks); gl.disable(gl.POLYGON_OFFSET_FILL);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo[0]); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     const vp = this.VP, vis = (c, far) => { const d = Math.hypot(c.x - cam.x, c.z - cam.z); if (d - c.r > far) return false; const y = clamp(cam.y, c.y0, c.y1), r = c.r + (c.y1 - c.y0) * 0.6;
@@ -228,7 +247,7 @@ export class Renderer {
     const all = [...this.chunks.values()].filter(c => vis(c, this.far)).sort((p, q) => (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 - (q.x - cam.x) ** 2 - (q.z - cam.z) ** 2);
     gl.useProgram(prog.model); this.drawDynamic(); this.drawStatic(this.landmarks);
     for (const c of all) if (Math.hypot(c.x - cam.x, c.z - cam.z) < this.far * 0.42 + c.r) this.drawStatic(c.props);
-    gl.useProgram(prog.build); for (const c of all) this.drawBuildings(c);
+    gl.useProgram(prog.build); for (const c of all) this.drawBuildings(c); gl.useProgram(prog.shape); for (const c of all) this.drawShapes(c);
     gl.useProgram(prog.road); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.roadTex); gl.activeTexture(gl.TEXTURE0); const out = env.dark || []; gl.uniform1i(this.uOutN, out.length); if (out.length) gl.uniform2fv(this.uOut, out.flat()); for (const c of all) if (c.road) { gl.bindVertexArray(c.road); gl.drawElements(gl.TRIANGLES, c.roadN, gl.UNSIGNED_INT, 0); }
     gl.useProgram(prog.terrain); for (const c of this.terrain) if (vis(c, 3400)) { gl.bindVertexArray(c.vao); gl.drawElements(gl.TRIANGLES, this.terrainN, gl.UNSIGNED_SHORT, 0); }
     gl.useProgram(prog.water); gl.bindVertexArray(this.waterVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -244,6 +263,7 @@ export class Renderer {
   drawStatic(list) { const { gl } = this; for (const s of list) { gl.bindVertexArray(s.vao); gl.drawElementsInstanced(gl.TRIANGLES, s.n, gl.UNSIGNED_INT, 0, s.count); } }
   drawDynamic() { const { gl } = this; for (const m of Object.values(this.mesh)) if (m.count) { gl.bindVertexArray(m.vao); gl.drawElementsInstanced(gl.TRIANGLES, m.n, gl.UNSIGNED_INT, 0, m.count); } }
   drawBuildings(c) { const { gl } = this; if (c.bld) { gl.bindVertexArray(c.bld); gl.drawElementsInstanced(gl.TRIANGLES, 30, gl.UNSIGNED_SHORT, 0, c.bldN); } if (c.roof) { gl.bindVertexArray(c.roof); gl.drawArraysInstanced(gl.TRIANGLES, 0, 18, c.roofN); } }
+  drawShapes(c) { const { gl } = this; if (c.shape) { gl.bindVertexArray(c.shape); gl.drawElements(gl.TRIANGLES, c.shapeN, gl.UNSIGNED_INT, 0); } }
   glows(cam, env, L) {
     for (const [x, y, z, s, c, mode] of this.glowList) { let k = L.night * 0.9 + 0.1; if (mode === 'blink') k *= (Math.sin(env.time * 2.4) > 0 ? 1 : 0.15); if (mode === 'sweep') k *= 0.2 + 2 * Math.max(0, Math.cos(env.time * 0.9)) ** 12; if (mode === 'steady') k = L.night; if (k > 0.02) this.sprite(1, x, y, z, s * (1 + Math.hypot(x - cam.x, z - cam.z) * 0.0015), ...c, k); }
     if (L.night > 0.05) for (const l of this.lamps) { if (l.down) continue; const d = (l.x - cam.x) ** 2 + (l.z - cam.z) ** 2; if (d < 340 * 340) this.sprite(1, l.x + Math.sin(l.yaw) * 1.5, l.y + 5.4, l.z - Math.cos(l.yaw) * 1.5, 1.9 + Math.sqrt(d) * 0.006, 1, 0.68, 0.34, L.night * 0.75); }

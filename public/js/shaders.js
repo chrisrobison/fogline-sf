@@ -112,6 +112,12 @@ void main(){
   vec3 n=normalize(aN/sz); vL=n; vN=vec3(R.x*n.x-R.y*n.z,n.y,R.y*n.x+R.x*n.z);
   bool side=abs(n.x)>abs(n.z); vU=vec2(side?l.z:l.x, vP.y-i3.y); vC=i2; vS=vec3(side?sz.z:sz.x,i3.x,i1.w-i3.y);
   gl_Position=VP*vec4(vP,1.); }`;
+/** Real outlines: ordinary triangles that hand the facade shader the same things the boxes do. */
+export const shapeVS = HEAD + `
+layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=4) in vec4 aU; layout(location=5) in vec4 aC; layout(location=6) in vec4 aS;
+out vec3 vP; flat out vec3 vN,vL; out vec2 vU; flat out vec4 vC; flat out vec3 vS;
+void main(){ vP=aP; vN=normalize(aN.xyz); vL=aN.y>.5?vec3(0.,1.,0.):aN.w>.5?vec3(0.,0.,-1.):vec3(1.,0.,0.);
+  vU=vec2(aU.x,aP.y-aU.z); vS=vec3(aU.y,aS.x,aU.w-aU.z); vC=vec4(aC.rgb,floor(aC.a*255.+.5)); gl_Position=VP*vec4(vP,1.); }`;
 export const buildFS = HEAD + LIGHT + `
 in vec3 vP; flat in vec3 vN,vL; in vec2 vU; flat in vec4 vC; flat in vec3 vS; out vec4 o;
 float rect(vec2 p, vec2 h, vec2 f){ vec2 q=smoothstep(-f,f,h-abs(p)); return q.x*q.y; }

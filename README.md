@@ -56,6 +56,7 @@ Set `FOGLINE_DB` to keep the database somewhere else. Back up by copying that fi
       props.js      trees, lamps and signals you can knock down; POST table holds their strength
       vehicle.js, people.js, player.js, population.js, police.js, missions.js
       input.js, audio.js, hud.js, store.js, main.js
+    public/data/buildings*.json real downtown outlines, made by tools/build-buildings.mjs
     tools/build-streets.mjs     city data -> streets.json; only for refreshing the map
     public/api/index.php        front controller, three lines
     api/core/                   Router, Http, Db, Auth
@@ -105,8 +106,17 @@ Horizontal distances are half of real life (`scale`) and heights 0.72 (`height`)
 
 The game never needs the CSV or the script. The script keeps names, one-way directions and road classes, merges divided roads into one, and guesses widths, which the data does not include. Freeway heights are not in the data either: `raiseDecks` in `atlas.js` works them out. The row format is described in the `_readme` field of the file itself.
 
+### Buildings
+
+Between Van Ness and the Bay, buildings wide enough to survive half scale use their real outlines and heights. Smaller ones are generated at a playable size, with heights taken from the real buildings nearby. Everywhere else is generated.
+
+- `buildings.json`: DataSF [Building Footprints](https://data.sfgov.org/d/ynuv-fyni), public domain (PDDL). The outlines date from about 2010.
+- `buildings-osm.json`: newer and more detailed towers from OpenStreetMap, by way of [Overture Maps](https://docs.overturemaps.org/guides/buildings).
+
+`tools/build-buildings.mjs` lists the downloads it needs at the top. It pushes each block back from our streets, which are wider than half scale, so run it again if `streets.json` changes. To cover more of the city, widen `AREA`.
+
 A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wanted`, `lose`, `weather`. New step types go in `missions.js`.
 
 ## License
 
-Code: [MIT](LICENSE). Street data in `streets.json` comes from the City and County of San Francisco via DataSF, public domain (PDDL).
+Code: [MIT](LICENSE). Street data in `streets.json` comes from the City and County of San Francisco via DataSF, public domain (PDDL), and so does `buildings.json`. `buildings-osm.json` is © OpenStreetMap contributors under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/): keep the credit in the game's menu, and share changes to that file under the same license.

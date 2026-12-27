@@ -21,10 +21,10 @@ const breathe = msg => { $('load').textContent = msg; return new Promise(r => se
 const json = async f => { const r = await fetch(`data/${f}.json`); if (!r.ok) throw new Error(`Could not load data/${f}.json`); return r.json(); };
 
 async function boot() {
-  const gl = createGL(canvas), [map, streets, places, missions] = await Promise.all(['city', 'streets', 'places', 'missions'].map(json)); data = { places, missions };
+  const gl = createGL(canvas), [map, streets, places, missions, ...real] = await Promise.all(['city', 'streets', 'places', 'missions', 'buildings', 'buildings-osm'].map(json)); data = { places, missions };
   await breathe('Surveying the hills'); atlas = buildAtlas(map, streets); const marks = buildLandmarks(atlas);
-  await breathe('Building fifty thousand houses'); city = buildCity(atlas, marks.reserved);
-  await breathe('Rolling in the fog'); renderer = new Renderer(gl, atlas, city, marks); hud = new Hud(atlas); city.parts = city.roofs = null; newGame();
+  await breathe('Building fifty thousand houses'); city = buildCity(atlas, marks.reserved, real);
+  await breathe('Rolling in the fog'); renderer = new Renderer(gl, atlas, city, marks); hud = new Hud(atlas); city.parts = city.roofs = city.shapes = null; newGame();
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); if (game) store.save(game); $('net').textContent = 'The graphics driver restarted. Reload the page to carry on from your last save.'; renderer = null; });
   requestAnimationFrame(frame); $('load').hidden = true; $('nav').hidden = false; $('go').focus();
   await store.connect(opts.name); const save = await store.load(); if (save) { $('go').textContent = 'Continue'; $('fresh').hidden = false; if (!playing) apply(save); }
