@@ -19,8 +19,8 @@ export class Store {
   async register(name) { const p = await this.call('POST', 'players', { name: name || 'Rafi' }); this.me = { id: p.id, name: p.name, token: p.token }; write(ID, this.me); }
   async rename(name) { if (!this.online) return; const p = await this.call('PATCH', 'players/me', { name }); this.me.name = p.name; write(ID, this.me); }
 
-  snapshot(g) { const p = g.player, f = g.focus, wet = g.atlas.shore(f.x, f.z) < 6; return { v: 1, at: Date.now(), cash: g.cash, hour: g.hour, x: wet ? null : f.x, z: wet ? null : f.z, hp: Math.max(40, Math.round(p.hp)), armor: Math.round(p.armor), guns: p.guns, stats: g.stats, missions: g.missions.dump() }; }
-  save(g) { const s = this.snapshot(g); write(KEY, s); if (this.online) this.call('PUT', 'saves/main', { data: s }).catch(() => { this.online = false; }); }
+  snapshot(g, p = g.player) { const f = p.focus, wet = g.atlas.shore(f.x, f.z) < 6; return { v: 1, at: Date.now(), cash: p.cash, hour: g.hour, x: wet ? null : f.x, z: wet ? null : f.z, hp: Math.max(40, Math.round(p.hp)), armor: Math.round(p.armor), guns: p.guns, stats: p.stats, missions: p.missions.dump() }; }
+  save(g, p) { const s = this.snapshot(g, p); write(KEY, s); if (this.online) this.call('PUT', 'saves/main', { data: s }).catch(() => { this.online = false; }); }
   /** Newest of the local and remote saves. */
   async load() { const a = read(KEY); let b = null; if (this.online) try { b = (await this.call('GET', 'saves/main')).data; } catch { /* no remote save yet */ } return !a ? b : !b ? a : a.at >= b.at ? a : b; }
   wipe() { try { localStorage.removeItem(KEY); } catch { /* nothing to clear */ } if (this.online) this.call('DELETE', 'saves/main').catch(() => {}); }

@@ -25,6 +25,9 @@ html, body { height: 100%; overflow: hidden; background: var(--deep); color: var
 #hurt { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(transparent 45%, #a01717cc); } #shade { position: fixed; inset: 0; pointer-events: none; background: #000; opacity: 0; }
 @keyframes blink { 50% { opacity: .25; } } @keyframes toast { 0% { opacity: 0; transform: translateX(-14px); } 6%, 82% { opacity: 1; transform: none; } 100% { opacity: 0; } } @keyframes big { 0% { opacity: 0; transform: scale(1.12); } 8%, 78% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 
+/* --- other players --- */
+#names { position: fixed; inset: 0; overflow: hidden; pointer-events: none; } #names div { position: absolute; left: 0; top: 0; white-space: nowrap; font-weight: 700; background: #0b1f27b3; padding: 0 8px; }
+
 /* --- menu --- */
 #menu { position: fixed; inset: 0; padding: clamp(20px, 6vh, 70px) clamp(22px, 7vw, 110px); overflow: auto; background: linear-gradient(90deg, #0b1f27f2 0, #0b1f27cc 34%, #0b1f2700 72%); }
 h1 { font-size: clamp(74px, 15vw, 190px); line-height: .95; font-weight: 800; letter-spacing: -.035em; color: var(--bridge); margin-left: -.04em; } #tag { font-size: 22px; margin: .22em 0 26px; padding-top: 18px; max-width: 24em; } #load { font-size: 20px; } #load.err { max-width: 30em; color: #ffb3a0; }

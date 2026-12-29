@@ -56,7 +56,7 @@ export class Vehicle {
       const k = damp(14, dt); this.pitch += (Math.atan2(a - b, 2 * f) - this.pitch) * k; this.roll += (Math.atan2(r - l, 2 * w) - this.roll) * k;
     } else this.pitch += (clamp(this.vy * 0.03, -0.5, 0.3) - this.pitch) * damp(1.2, dt);
     this.collideStatic(world);
-    if (this.hp <= 0 && !this.dead) { if (!this.fire && this.driver) world.hud.toast('Your car is on fire. Get out!', true); this.fire += dt; if (this.fire > 5) { this.dead = true; this.fire = 0; world.explode(this.x, this.y + 0.6, this.z, this); } }
+    if (this.hp <= 0 && !this.dead) { if (!this.fire && this.driver) world.burning?.(this); this.fire += dt; if (this.fire > 5) { this.dead = true; this.fire = 0; world.explode(this.x, this.y + 0.6, this.z, this); } }
     this.asleep = !this.driver && !this.ai && this.speed < 0.15 && this.air <= 0 && this.age > 0.5 && this.hp > 0 && Math.abs(this.spin) < 0.05;
   }
 

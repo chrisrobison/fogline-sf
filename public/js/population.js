@@ -18,18 +18,18 @@ export class Population {
   constructor(game) { this.g = game; this.parked = new Map(); this.density = 1; }
 
   update(dt) {
-    const g = this.g, f = g.focus;
-    this.tick = (this.tick || 0) - dt; if (this.tick <= 0) { this.tick = 0.25; this.spawnParked(f); this.spawnTraffic(f); this.spawnPeds(f); this.cull(f); }
+    const g = this.g;
+    this.tick = (this.tick || 0) - dt; if (this.tick <= 0) { this.tick = 0.25; for (const p of g.players) { this.spawnParked(p); this.spawnTraffic(p); this.spawnPeds(p); } this.cull(); }
     for (const v of g.vehicles) if (v.ai?.type === 'traffic' || v.ai?.type === 'flee') this.drive(v, dt);
     for (const p of g.people) if (p.role === 'ped') this.walk(p, dt);
   }
 
   // --- traffic -------------------------------------------------------------------
-  spawnTraffic(f) {
-    const g = this.g, want = Math.round(26 * this.density), have = g.vehicles.filter(v => v.ai?.type === 'traffic').length; if (have >= want) return;
+  spawnTraffic(pl) {
+    const g = this.g, f = pl.focus, want = Math.round(26 * this.density), have = g.vehicles.filter(v => v.ai?.type === 'traffic' && (g.players.length < 2 || dist(v.x, v.z, f.x, f.z) < 260)).length; if (have >= want) return;
     for (let k = 0; k < 6; k++) {
-      const a = Math.random() * 6.283, r = 70 + Math.random() * 150, up = g.onDeck(), q = g.atlas.nearestEdge(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 60, up || Math.random() < 0.15 ? 'any' : undefined); if (!q || q.e.crooked || (up && !q.e.deck && Math.random() < 0.7) || (q.e.w === 0 && Math.random() < 0.7)) continue;
-      const seen = g.inView(q.x, q.z), d = dist(q.x, q.z, f.x, f.z); if (d < 60 || (seen && d < 170)) continue;
+      const a = Math.random() * 6.283, r = 70 + Math.random() * 150, up = g.onDeck(f), q = g.atlas.nearestEdge(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 60, up || Math.random() < 0.15 ? 'any' : undefined); if (!q || q.e.crooked || (up && !q.e.deck && Math.random() < 0.7) || (q.e.w === 0 && Math.random() < 0.7)) continue;
+      const seen = g.inView(q.x, q.z), d = g.away(q.x, q.z); if (d < 60 || (seen && d < 170)) continue;
       const from = q.e.one ? (q.e.one === 1 ? q.e.A : q.e.B) : Math.random() < 0.5 ? q.e.A : q.e.B; this.putOnRoad(q.e, from, q.e.len * (from === q.e.A ? q.t : 1 - q.t)); break;
     }
   }
@@ -47,7 +47,7 @@ export class Population {
     const inYaw = e.B === n ? e.yaw : e.yaw + Math.PI, bend = q => Math.abs(angDiff(q.A === n ? q.yaw : q.yaw + Math.PI, inYaw));
     if (v.kind === 'cable') { const c = opts.filter(q => q.cable && bend(q) < 0.8); return c[0] || opts.sort((p, q) => bend(p) - bend(q))[0]; }
     const ok = opts.filter(q => bend(q) < 2.2 && !(v.kind === 'bus' && q.w === 0) && !q.crooked), list = ok.length ? ok : opts;
-    if (ai.type === 'flee') { const p = this.g.focus; return list.reduce((b, q) => { const o = other(q, n), sc = dist(o.x, o.z, p.x, p.z) - bend(q) * 25 + q.rank * 14 + Math.random() * 30; return sc > b.s ? { s: sc, e: q } : b; }, { s: -1e9 }).e; }
+    if (ai.type === 'flee') { const p = this.g.nearest(v.x, v.z)?.focus || v; return list.reduce((b, q) => { const o = other(q, n), sc = dist(o.x, o.z, p.x, p.z) - bend(q) * 25 + q.rank * 14 + Math.random() * 30; return sc > b.s ? { s: sc, e: q } : b; }, { s: -1e9 }).e; }
     const straight = list.reduce((p, q) => bend(q) < bend(p) ? q : p); if (Math.random() < (e.fwy ? 0.8 : 0.62)) return straight; const major = list.filter(q => q.w > 0); return pick(major.length ? major : list);
   }
   drive(v, dt) {
@@ -68,7 +68,7 @@ export class Population {
     if (!flee && left < 60) { const sig = signalFor(N, last, g.time); if ((sig === 'r' || (sig === 'y' && left > 9)) && left > -1.5) want = Math.min(want, Math.sqrt(8 * Math.max(0, left - 6.5))); if (left > -1.5 && left < 7 && sig === 'r') want = 0; if (N.stop && N.halt.has(last) && left > 0) want = Math.min(want, Math.sqrt(6 + 7 * Math.max(0, left - 4))); }
     // Look for anything in the way.
     const gap = ai.bold > 0 ? 99 : this.clearAhead(v, flee ? 6 : 9 + vf * (e.fwy ? 1.3 : 1)); if (gap < 90) want = Math.min(want, gap < 1.2 ? 0 : Math.sqrt(9 * gap));
-    ai.bold -= dt; if (gap < 3 && vf < 0.6) { ai.wait = (ai.wait || 0) + dt; if (ai.wait > 5 + v.id % 4) { ai.bold = 2.2; ai.wait = 0; if (Math.random() < 0.6) g.audio?.horn(v); } } else if (vf > 2) ai.wait = 0;
+    ai.bold -= dt; if (gap < 3 && vf < 0.6) { ai.wait = (ai.wait || 0) + dt; if (ai.wait > 5 + v.id % 4) { ai.bold = 2.2; ai.wait = 0; if (Math.random() < 0.6) g.fx.horn(v.id); } } else if (vf > 2) ai.wait = 0;
     const err = angDiff(headingTo(P.x - v.x, P.z - v.z), v.yaw);
     if (want > 3 && Math.abs(vf) < 0.7 && gap > 3) { ai.stuck += dt; if (ai.stuck > 1.6) { ai.back = 1.3; ai.stuck = 0; } } else ai.stuck = Math.max(0, ai.stuck - dt);
     if (ai.back > 0) { ai.back -= dt; input.gas = -0.8; input.steer = -Math.sign(err || 1); } else { input.steer = clamp(err * 2.4, -1, 1); if (Math.abs(err) > 0.8) want = Math.min(want, 5); input.gas = clamp((want - vf) * 0.45, -1, 1); if (vf < 0.7 && input.gas < 0) { input.gas = 0; input.hand = true; } }
@@ -80,38 +80,38 @@ export class Population {
     const g = this.g, s = Math.sin(v.yaw), c = Math.cos(v.yaw), nose = v.spec.len / 2, w = v.spec.wid / 2; let best = 99;
     const test = (x, z, r) => { const dx = x - v.x, dz = z - v.z, f = dx * s - dz * c; if (f < nose * 0.5 || f > range + nose + r) return; if (Math.abs(dx * c + dz * s) < w + 0.25 + Math.min(r, 1.1)) best = Math.min(best, Math.max(0, f - nose - r)); };
     for (const o of g.vehicles) if (o !== v && Math.abs(o.x - v.x) < range + 9 && Math.abs(o.z - v.z) < range + 9 && Math.abs(o.y - v.y) < 3) { const a = Math.abs(Math.cos(o.yaw - v.yaw)); const os = Math.sin(o.yaw), oc = Math.cos(o.yaw); for (const p of o.spots) test(o.x + os * p, o.z - oc * p, o.r + a * 0.2); }
-    for (const p of g.people) if (Math.abs(p.x - v.x) < range + 4 && Math.abs(p.z - v.z) < range + 4 && Math.abs(p.y - v.y) < 3) test(p.x, p.z, 0.7); if (!g.player.car && Math.abs(g.player.y - v.y) < 3) test(g.player.x, g.player.z, 0.7);
+    for (const p of g.people) if (Math.abs(p.x - v.x) < range + 4 && Math.abs(p.z - v.z) < range + 4 && Math.abs(p.y - v.y) < 3) test(p.x, p.z, 0.7); for (const p of g.onFoot()) if (Math.abs(p.y - v.y) < 3) test(p.x, p.z, 0.7);
     return best;
   }
 
   // --- parked cars: deterministic slots, so the same car waits where you left the block ---------
-  spawnParked(f) {
-    const g = this.g; if (this.parked.size > 46 * this.density) return;
+  spawnParked(pl) {
+    const g = this.g, f = pl.focus, many = g.players.length > 1; let near = 0; if (many) { for (const v of this.parked.values()) if (dist(v.x, v.z, f.x, f.z) < 130) near++; } const full = () => (many ? near : this.parked.size) > 46 * this.density; if (full()) return;
     g.atlas.edgeGrid.near(f.x, f.z, 130, e => {
       if (e.deck || e.w === 0 || e.crooked || e.name === 'Great Hwy') return;
       for (let s = e.A.joint ? 3 : e.trimA + 11, k = 0; s < e.len - (other(e, e.A).joint ? 3 : e.trimB + 9); s += 6.6, k++) for (const side of [-1, 1]) {
         const h = ((e.id * 92821 + k * 68917 + (side + 1) * 31337) >>> 3) % 100; if (h > 34) continue; const key = e.id * 1000 + k * 2 + (side > 0 ? 1 : 0); if (this.parked.has(key)) continue;
-        along(e, e.A, s, side * (e.hw - 1.12), P); const d = dist(P.x, P.z, f.x, f.z); if (d > 125 || (d < 90 && !this.fresh && g.inView(P.x, P.z)) || this.parked.size > 46 * this.density) continue;
+        along(e, e.A, s, side * (e.hw - 1.12), P); const d = dist(P.x, P.z, f.x, f.z); if (d > 125 || (d < 90 && !pl.fresh && g.inView(P.x, P.z)) || full()) continue;
         if (g.vehicles.some(v => dist(v.x, v.z, P.x, P.z) < 5)) continue;
         const v = new Vehicle(KINDS[h % 12 === 7 ? 0 : h % 12], P.x, g.atlas.terrain(P.x, P.z), P.z, e.yaw + ((e.one ? e.one < 0 : side < 0) ? Math.PI : 0)); const Y = 1.2; v.pitch = Math.atan2(g.ground(P.x + Math.sin(v.yaw) * 2, P.z - Math.cos(v.yaw) * 2, v.y + Y) - g.ground(P.x - Math.sin(v.yaw) * 2, P.z + Math.cos(v.yaw) * 2, v.y + Y), 4);
-        v.slot = key; this.parked.set(key, v); g.vehicles.push(v);
+        v.slot = key; this.parked.set(key, v); g.vehicles.push(v); near++;
       }
     });
-    this.fresh = false;
+    pl.fresh = false;
   }
 
   // --- pedestrians ---------------------------------------------------------------------------------
-  spawnPeds(f) {
-    const g = this.g, z = g.atlas.zoneAt(f.x, f.z), busy = { tower: 1.2, shop: 1.2, mid: 1, vic: 0.7, ware: 0.6, stucco: 0.45, none: 0.15 }[z.style], want = Math.round(26 * busy * this.density), have = g.people.filter(p => p.role === 'ped').length; if (have >= want) return;
+  spawnPeds(pl) {
+    const g = this.g, f = pl.focus, z = g.atlas.zoneAt(f.x, f.z), busy = { tower: 1.2, shop: 1.2, mid: 1, vic: 0.7, ware: 0.6, stucco: 0.45, none: 0.15 }[z.style], want = Math.round(26 * busy * this.density), have = g.people.filter(p => p.role === 'ped' && (g.players.length < 2 || dist(p.x, p.z, f.x, f.z) < 135)).length; if (have >= want) return;
     for (let k = 0; k < 5; k++) {
-      const a = Math.random() * 6.283, r = 25 + Math.random() * 75, q = g.atlas.nearestEdge(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 40); if (!q || q.e.crooked) continue; const d = dist(q.x, q.z, f.x, f.z); if (g.inView(q.x, q.z) && d < 75) continue;
+      const a = Math.random() * 6.283, r = 25 + Math.random() * 75, q = g.atlas.nearestEdge(f.x + Math.cos(a) * r, f.z + Math.sin(a) * r, 40); if (!q || q.e.crooked) continue; const d = g.away(q.x, q.z); if (g.inView(q.x, q.z) && d < 75) continue;
       const side = Math.random() < 0.5 ? -1 : 1, from = Math.random() < 0.5 ? q.e.A : q.e.B, s = q.e.len * (from === q.e.A ? q.t : 1 - q.t); along(q.e, from, s, side * (q.e.hw + q.e.sw * 0.55), P); if (g.atlas.shore(P.x, P.z) < 2 && !q.e.deck) continue;
       const p = new Person(P.x, g.floor(P.x, P.z, q.e.deck ? 1e9 : g.atlas.terrain(P.x, P.z) + 1), P.z, headingTo(P.dx, P.dz)); p.path = { e: q.e, from, side }; p.pace = 1.1 + Math.random() * 0.7; g.people.push(p); break;
     }
   }
   walk(p, dt) {
     const g = this.g; if (p.tumble(dt, g)) return; p.t += dt;
-    if (p.state === 'flee') { const d = p.fear || g.player; p.move(dt, g, headingTo(p.x - d.x, p.z - d.z) + Math.sin(p.phase * 0.2) * 0.5, 5.2); if (p.t > 9) { p.state = 'walk'; p.path = null; } return; }
+    if (p.state === 'flee') { const d = p.fear || g.nearest(p.x, p.z) || p; p.move(dt, g, headingTo(p.x - d.x, p.z - d.z) + Math.sin(p.phase * 0.2) * 0.5, 5.2); if (p.t > 9) { p.state = 'walk'; p.path = null; } return; }
     if (p.state === 'idle') { p.move(dt, g, p.yaw, 0); return; }
     let w = p.path; if (!w) { const q = g.atlas.nearestEdge(p.x, p.z, 60); if (!q) { p.gone = true; return; } const e = q.e, side = ((p.x - e.A.x) * -e.dz + (p.z - e.A.z) * e.dx) > 0 ? 1 : -1; w = p.path = { e, from: e.A, side }; }
     const { e, from, side } = w, n = other(e, from), fx = (n.x - from.x) / e.len, fz = (n.z - from.z) / e.len, s = (p.x - from.x) * fx + (p.z - from.z) * fz, trim = e.B === n ? e.trimB : e.trimA;
@@ -119,17 +119,17 @@ export class Population {
       const opts = n.edges.filter(q => !q.crooked && !q.fwy && (q !== e || n.edges.length === 1)), q = pick(opts.length ? opts : [e]); p.path = { e: q, from: n, side: n.joint || Math.random() < 0.7 ? side : -side }; return;
     }
     along(e, from, Math.max(s + 2.5, (e.A === from ? e.trimA : e.trimB) + 1), side * (e.hw + e.sw * 0.55), P); let pace = p.pace;
-    for (const v of g.vehicles) if (v.speed > 7 && Math.abs(v.x - p.x) < 9 && Math.abs(v.z - p.z) < 9) { const t = ((p.x - v.x) * v.vx + (p.z - v.z) * v.vz) / v.speed; if (t > 0 && segPoint(p.x, p.z, v.x, v.z, v.x + v.vx, v.z + v.vz).d < 1.6 && v.driver === 'player') { p.state = 'flee'; p.t = 5; p.fear = v; } }
+    for (const v of g.vehicles) if (v.speed > 7 && Math.abs(v.x - p.x) < 9 && Math.abs(v.z - p.z) < 9) { const t = ((p.x - v.x) * v.vx + (p.z - v.z) * v.vz) / v.speed; if (t > 0 && segPoint(p.x, p.z, v.x, v.z, v.x + v.vx, v.z + v.vz).d < 1.6 && v.driver) { p.state = 'flee'; p.t = 5; p.fear = v; } }
     p.move(dt, g, headingTo(P.x - p.x, P.z - p.z), pace, 5);
   }
   /** Scare everyone in earshot. */
   panic(x, z, r) { for (const p of this.g.people) if (p.role === 'ped' && !p.down && dist(p.x, p.z, x, z) < r) { p.state = 'flee'; p.t = 0; p.fear = { x, z }; } }
 
-  cull(f) {
+  cull() {
     const g = this.g;
-    g.vehicles = g.vehicles.filter(v => { if (v.keep || v === g.player.car) return true; const d = dist(v.x, v.z, f.x, f.z), wreck = v.dead && v.age > (v.diedAt ||= v.age) + 25, far = d > (v.ai ? 260 : 210) || (d > 130 && v.ai?.type === 'traffic' && !g.inView(v.x, v.z) && Math.random() < 0.08) || (wreck && !g.inView(v.x, v.z)) || v.y < -7; if (far && v.slot != null) this.parked.delete(v.slot); return !far; });
-    for (const [k, v] of this.parked) if (v.driver || v.dead || !g.vehicles.includes(v)) { if (!g.vehicles.includes(v) || dist(v.x, v.z, f.x, f.z) > 200) this.parked.delete(k); }
-    g.people = g.people.filter(p => p.keep || !(p.gone || dist(p.x, p.z, f.x, f.z) > 135 || (p.state === 'dead' && p.t > 14)));
+    g.vehicles = g.vehicles.filter(v => { if (v.keep || v.driver) return true; const d = g.away(v.x, v.z), wreck = v.dead && v.age > (v.diedAt ||= v.age) + 25, far = d > (v.ai ? 260 : 210) || (d > 130 && v.ai?.type === 'traffic' && !g.inView(v.x, v.z) && Math.random() < 0.08) || (wreck && !g.inView(v.x, v.z)) || v.y < -7; if (far && v.slot != null) this.parked.delete(v.slot); return !far; });
+    const there = new Set(g.vehicles); for (const [k, v] of this.parked) if (v.driver || v.dead || !there.has(v)) { if (!there.has(v) || g.away(v.x, v.z) > 200) this.parked.delete(k); }
+    g.people = g.people.filter(p => p.keep || !(p.gone || g.away(p.x, p.z) > 135 || (p.state === 'dead' && p.t > 14)));
   }
 
   drawSignals(R, f) {
