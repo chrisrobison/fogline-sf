@@ -12,6 +12,35 @@ An open-world driving caper on San Francisco's real street map, at half scale. R
 
 Open http://localhost:8000. You need PHP 8.1 or newer with `pdo_sqlite`, and a browser with WebGL 2. The database creates itself in `storage/` on first use.
 
+## Play together
+
+    node server/server.mjs
+
+Open http://localhost:8080 and pick **Play together**. Everyone who opens that address shares one city, up to eight. You need Node 22 or newer and nothing else. It takes about 300 MB of memory and needs a process that stays running, so GitHub Pages and PHP hosting cannot do it on their own.
+
+- The story is shared: any of you can move it on, and everyone in it is paid. Cash, weapons, your wanted level, races and taxi fares are your own.
+- You can shoot, ram and carjack each other. `FOGLINE_PVP=0` turns that off.
+- The server runs the whole game and browsers only send key presses, so a browser cannot give itself money or move where it likes.
+- Progress is kept in `storage/world.json`. Each browser holds a secret that finds its own record again. Back up by copying the file.
+- Shared race times stay in that city. They do not go on the PHP leaderboards.
+- Aim is not corrected for lag, so lead a moving target slightly.
+
+Other settings: `PORT`, `HOST`, `FOGLINE_PLAYERS`, `FOGLINE_WORLD`. To put it behind nginx next to the PHP site, so that the button appears there (use https and keep the `Host` header, which the server checks):
+
+    location = /mp.json { proxy_pass http://127.0.0.1:8080; }
+    location = /ws {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_read_timeout 1h;
+    }
+
+A page hosted elsewhere, such as the GitHub Pages copy, can join with `?server=wss://your.host/ws` if the server is started with `FOGLINE_ORIGINS=https://that.page`.
+
+## Single player hosting
+
 The `public/` folder also works on any static host. Without PHP the game saves in the browser and hides nothing but the shared leaderboards.
 
 ## Deploy
@@ -36,7 +65,9 @@ Set `FOGLINE_DB` to keep the database somewhere else. Back up by copying that fi
 ## Test
 
     php tests/api.php        # API, end to end, on a throwaway database
-    node tests/world.mjs     # street network and data files; Node is only used here
+    node tests/world.mjs     # street network and data files
+    node tests/sim.mjs       # the game rules, with one player and two
+    node tests/server.mjs    # the shared city, over real sockets
 
 ## Where things are
 
@@ -52,11 +83,15 @@ Set `FOGLINE_DB` to keep the database somewhere else. Back up by copying that fi
       landmarks.js  bridges, towers, piers
       meshes.js     vehicles, people parts, trees; CARS table holds all handling numbers
       gl.js, shaders.js, render.js   the renderer
-      game.js       owns the world and steps it
+      game.js       owns the world and steps it, for any number of players
+      net.js        a browser's copy of a shared city: prediction and smoothing
+      protocol.js   what browser and server say to each other        pure, no DOM
+      fx.js         particles and bangs; the server only records them
       props.js      trees, lamps and signals you can knock down; POST table holds their strength
       vehicle.js, people.js, player.js, population.js, police.js, missions.js
       input.js, audio.js, hud.js, store.js, main.js
     public/data/buildings*.json real downtown outlines, made by tools/build-buildings.mjs
+    server/                     the shared city: server.mjs, room.mjs (the game), ws.mjs
     tools/build-streets.mjs     city data -> streets.json; only for refreshing the map
     public/api/index.php        front controller, three lines
     api/core/                   Router, Http, Db, Auth

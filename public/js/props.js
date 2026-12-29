@@ -28,7 +28,7 @@ export class Props {
     this.fell(p, k, Math.atan2(v.vx, -v.vz), speed, v.vx * 0.3, v.vz * 0.3);
     v.vx += nx * loss; v.vz += nz * loss;
     v.spin = clamp(v.spin + (nx * Math.cos(v.yaw) + nz * Math.sin(v.yaw)) * loss * 0.12, -2.5, 2.5);
-    if (k.dmg) { v.hurt(k.dmg * (3 + vn * 0.55)); g.crash(p.x, v.y + 0.8, p.z, Math.max(6, vn * 0.8), v); }
+    if (k.dmg) { v.hurt(k.dmg * (3 + vn * 0.55)); g.crash(p.x, v.y + 0.8, p.z, Math.max(6, vn * 0.8)); }
     return false;
   }
 
@@ -36,9 +36,13 @@ export class Props {
     p.mesh ||= p.type; p.m ||= pose(mat(), p.x, p.y + 0.1, p.z, p.yaw);
     p.down = { k, dx: Math.sin(heading), dz: -Math.cos(heading), a: 0.04, w: clamp(speed * 0.13, 0.9, 3.4), vx, vz, x: p.x, z: p.z, t: 0, still: false, m: mat() };
     this.fallen.push(p); const y = p.y + (p.type === 'tree' ? k.h * p.s * 0.8 : 0.6);
-    if (p.type === 'tree') for (let i = 0; i < 12; i++) this.g.part(p.x + (Math.random() - 0.5) * 2, y + Math.random(), p.z + (Math.random() - 0.5) * 2, (Math.random() - 0.5) * 4 + vx, Math.random() * 3, (Math.random() - 0.5) * 4 + vz, 0.9 + Math.random() * 0.7, 0.22, 0.05, 0.24, 0.42, 0.14, 0.9, 0, 5);
-    else this.g.sparks(p.x, y, p.z, 12);
+    if (this.g.headless) { /* each browser plays this from the fell report */ } else if (p.type === 'tree') this.g.fx.leaves(p.x, y, p.z, vx, vz); else this.g.fx.sparks(p.x, y, p.z, 12);
+    this.g.onFell?.(p, heading, speed, vx, vz);
   }
+  /** Fell a prop that the server says has fallen. */
+  replay(p, heading, speed, vx, vz) { if (!p.down) this.fell(p, kindOf(p), heading, speed, vx, vz); }
+  /** Would a post give way to a car closing at this speed? */
+  gives(v, p, vn) { return vn >= kindOf(p).need / Math.sqrt(v.spec.mass / 1.4) || kindOf(p) === POST.hedge; }
 
   update(dt) {
     const g = this.g;
@@ -50,14 +54,14 @@ export class Props {
       d.w += Math.sin(d.a) * 5.5 * dt; const a = d.a + d.w * dt, reach = Math.sin(a) * h, top = base + Math.cos(a) * h;
       const wall = d.a > 0.12 && (g.solidAt(d.x + d.dx * reach, top, d.z + d.dz * reach) || g.solidAt(d.x + d.dx * reach * 0.6, base + (top - base) * 0.6, d.z + d.dz * reach * 0.6));
       if (wall || a >= flat) {
-        if (!d.hit) { d.hit = true; const f = dist(d.x, d.z, g.focus.x, g.focus.z); if (d.k.dmg && f < 90) g.audio.thud(0.8 / (1 + f * 0.05)); g.dust(d.x + d.dx * reach * 0.7, (wall ? top : tip) + 0.3, d.z + d.dz * reach * 0.7, 6); }
+        if (!d.hit) { d.hit = true; if (!g.headless) { if (d.k.dmg) g.fx.thud(0.8, d.x, d.z); g.fx.dust(d.x + d.dx * reach * 0.7, (wall ? top : tip) + 0.3, d.z + d.dz * reach * 0.7, 6); } }
         d.a = wall ? d.a : flat; d.w *= -0.22; if (Math.abs(d.w) < 0.25) { d.w = 0; if (Math.hypot(d.vx, d.vz) < 0.1) d.still = true; }
       } else d.a = a;
       if (d.t > 8) d.still = true;
       this.pose(p, base);
     }
     // City crews work out of sight.
-    this.tick -= dt; if (this.tick <= 0) { this.tick = 2; const f = g.focus; for (const p of this.fallen) if (!p.gone && ((p.down.t > 45 && dist(p.x, p.z, f.x, f.z) > 230) || this.fallen.length > 90 && p === this.fallen[0]) && !g.inView(p.x, p.z)) p.gone = true; }
+    this.tick -= dt; if (this.tick <= 0) { this.tick = 2; for (const p of this.fallen) if (!p.gone && !g.replica && ((p.down.t > 45 && g.away(p.x, p.z) > 230) || this.fallen.length > 90 && p === this.fallen[0]) && !g.inView(p.x, p.z)) { p.gone = true; g.onStood?.(p); } if (g.headless) { for (const p of this.fallen) if (p.gone) p.down = null, p.gone = false; this.fallen = this.fallen.filter(p => p.down); } }
   }
 
   /** Tip the prop's standing matrix about its base, toward the way it was hit. */

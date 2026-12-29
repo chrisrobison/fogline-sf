@@ -7,8 +7,11 @@ const HAIR = [[0.1, 0.08, 0.07], [0.25, 0.16, 0.1], [0.5, 0.36, 0.2], [0.7, 0.68
 const TOPS = [[0.2, 0.25, 0.35], [0.75, 0.72, 0.68], [0.6, 0.2, 0.2], [0.25, 0.4, 0.3], [0.85, 0.6, 0.25], [0.35, 0.3, 0.45], [0.15, 0.15, 0.16], [0.9, 0.45, 0.35], [0.4, 0.6, 0.7]];
 const LEGS = [[0.17, 0.22, 0.34], [0.13, 0.13, 0.14], [0.5, 0.44, 0.34], [0.3, 0.3, 0.32], [0.25, 0.32, 0.45]];
 
+let nextId = 1;
+
 export class Person {
   constructor(x, y, z, yaw, look = {}) {
+    this.id = nextId++;
     Object.assign(this, { x, y, z, yaw, vx: 0, vy: 0, vz: 0, speed: 0, phase: Math.random() * 6, hp: 60, state: 'walk', t: 0, tilt: 0, air: false, aim: 0, punch: 0 });
     this.skin = look.skin || pick(SKIN); this.hair = look.hair || pick(HAIR); this.top = look.top || pick(TOPS); this.legs = look.legs || pick(LEGS); this.hat = look.hat; this.h = look.h || 0.93 + Math.random() * 0.13; this.role = look.role || 'ped';
   }
