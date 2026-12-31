@@ -20,7 +20,8 @@ export class Renderer {
     };
     this.uProj = gl.getUniformLocation(this.prog.ao, 'uProj'); this.ao = true; this.SM2 = mat(); this.wideAt = null;
     this.uInv = gl.getUniformLocation(this.prog.sky, 'uInv'); this.uZen = gl.getUniformLocation(this.prog.sky, 'uZen');
-    this.uOut = gl.getUniformLocation(this.prog.road, 'uOut'); this.uOutN = gl.getUniformLocation(this.prog.road, 'uOutN'); gl.useProgram(this.prog.road); gl.uniform1i(gl.getUniformLocation(this.prog.road, 'uEdges'), 1);
+    this.uOut = gl.getUniformLocation(this.prog.road, 'uOut'); this.uOutN = gl.getUniformLocation(this.prog.road, 'uOutN'); gl.useProgram(this.prog.road); gl.uniform1i(gl.getUniformLocation(this.prog.road, 'uEdges'), 1); gl.uniform1i(gl.getUniformLocation(this.prog.road, 'uAsphalt'), 3);
+    this.asphalt = this.texture('textures/asphalt.jpg', 3);
     this.uR = gl.getUniformLocation(this.prog.sprite, 'uR'); this.uU = gl.getUniformLocation(this.prog.sprite, 'uU');
     this.frame = new Float32Array(FRAME_FLOATS); this.ubo = [0, 1].map(() => { const b = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, b); gl.bufferData(gl.UNIFORM_BUFFER, FRAME_FLOATS * 4, gl.DYNAMIC_DRAW); return b; });
     this.empty = gl.createVertexArray(); this.P = mat(); this.V = mat(); this.VP = mat(); this.SP = mat(); this.SV = mat(); this.SM = mat(); this.inv = mat();
@@ -46,6 +47,19 @@ export class Renderer {
     gl.bindVertexArray(this.spr.vao); attribs(gl, buffer(gl, new Float32Array([-0.5, -0.5, 0.5, -0.5, -0.5, 0.5, 0.5, 0.5])), [[0, 2]]); attribs(gl, this.spr.buf, [[4, 4], [5, 4], [6, 2]], 1);
     this.waterVao = gl.createVertexArray(); gl.bindVertexArray(this.waterVao); attribs(gl, buffer(gl, new Float32Array([-1, -1, -1, 1, 1, -1, 1, 1])), [[0, 2]]); gl.bindVertexArray(null);
     gl.enable(gl.CULL_FACE); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  }
+
+  /** A repeating texture, plain grey until the file arrives. */
+  texture(url, unit) {
+    const { gl } = this, tex = gl.createTexture(), bind = () => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, tex); };
+    bind(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255])); gl.activeTexture(gl.TEXTURE0);
+    const img = new Image();
+    img.onload = () => {
+      bind(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+      const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameterf(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(a.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      gl.activeTexture(gl.TEXTURE0);
+    };
+    img.src = url; return tex;
   }
 
   depthTarget(w, h, compare) {

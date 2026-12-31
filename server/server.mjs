@@ -15,7 +15,7 @@ import { accept } from './ws.mjs';
 import { Room } from './room.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), PUBLIC = join(ROOT, 'public');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg' };
 const env = process.env, read = f => JSON.parse(readFileSync(join(PUBLIC, 'data', `${f}.json`), 'utf8'));
 
 const atlas = buildAtlas(read('city'), read('streets')), city = buildCity(atlas, buildLandmarks(atlas).reserved, [read('buildings'), read('buildings-osm')], read('trees'));

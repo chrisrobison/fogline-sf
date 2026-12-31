@@ -2,7 +2,7 @@
 
 An open-world driving caper on San Francisco's real street map, at half scale. Raw WebGL 2, native ES modules, and a small PHP + SQLite REST API.
 
-**No libraries, no build step, no asset files.** The code you read is the code that runs. Models, facades, sound and music are generated in code; the streets and most real buildings come from the city's own public data, with tower shapes from OpenStreetMap.
+**No libraries, no build step.** The code you read is the code that runs. Models, facades, sound and music are generated in code, with one photo texture for the asphalt; the streets and most real buildings come from the city's own public data, with tower shapes from OpenStreetMap.
 
 **Play it: https://chrisrobison.github.io/fogline-sf/**
 
@@ -92,6 +92,8 @@ Set `FOGLINE_DB` to keep the database somewhere else. Back up by copying that fi
       props.js      trees, lamps and signals you can knock down; POST table holds their strength
       vehicle.js, people.js, player.js, population.js, police.js, missions.js
       input.js, audio.js, hud.js, store.js, main.js
+    public/data/trees.json      the city's street trees, made by tools/build-trees.mjs
+    public/textures/asphalt.jpg from Poly Haven's "Worn Asphalt" (CC0), reduced to grey
     public/data/buildings*.json real downtown outlines, made by tools/build-buildings.mjs
     server/                     the shared city: server.mjs, room.mjs (the game), ws.mjs
     tools/build-streets.mjs     city data -> streets.json; only for refreshing the map
@@ -136,6 +138,10 @@ Coordinates are ten-thousandths of a degree: `[7955, 3928]` is 37.7955 N, 122.39
 Horizontal distances are half of real life (`scale`) and heights 0.72 (`height`), so hills are nearly half again as steep. Run `node tests/world.mjs` after an edit.
 
 ### Streets
+
+`trees.json` is made from DataSF's [Street Tree Inventory](https://data.sf.gov/d/tkzw-k3nq) (San Francisco Public Works, public domain, PDDL). It records species and trunk diameter but not height, which the game estimates from the two. To refresh it, export the dataset as CSV and run `node tools/build-trees.mjs <file.csv>`.
+
+The asphalt is [Worn Asphalt](https://polyhaven.com/a/worn_asphalt) from Poly Haven, public domain (CC0).
 
 `streets.json` is made from DataSF's [Streets: Active and Retired](https://data.sfgov.org/d/3psu-pn9h), which the city has dedicated to the public domain (PDDL). To refresh it, export that dataset as CSV and run:
 

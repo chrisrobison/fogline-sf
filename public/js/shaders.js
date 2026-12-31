@@ -73,7 +73,7 @@ layout(location=0) in vec3 aP; layout(location=1) in vec3 aU; layout(location=2)
 out vec3 vP,vN; out vec2 vU; flat out vec4 vI,vJ; flat out float vK;
 void main(){ int i=int(aU.z+.5)*2; vI=texelFetch(uEdges,ivec2(i%512,i/512),0); i++; vJ=texelFetch(uEdges,ivec2(i%512,i/512),0); vP=aP; vU=aU.xy; vK=aN.w; vN=aN.xyz; gl_Position=VP*vec4(aP,1.); }`;
 export const roadFS = HEAD + LIGHT + `
-in vec3 vP,vN; in vec2 vU; flat in vec4 vI,vJ; flat in float vK; out vec4 o; uniform vec2 uOut[16]; uniform int uOutN;
+in vec3 vP,vN; in vec2 vU; flat in vec4 vI,vJ; flat in float vK; out vec4 o; uniform vec2 uOut[16]; uniform int uOutN; uniform sampler2D uAsphalt;
 // vU: metres right of centre, metres along. vI: half width, length, trim at each end (-99 where the road runs on). vJ: lamp phase, flags, sidewalk width.
 // flags: 1 cable, 2 bridge, 4/8 crosswalk at A/B, 16 brick, 32 one-way, 64 freeway, 128 alley. vK: 0 road, 1 sidewalk, 2 kerb, 3 concrete
 float line(float x,float c,float w){ float f=fwidth(x)*.75+.001; return (1.-smoothstep(w-f,w+f,abs(x-c)))*min(1.,w/f); }
@@ -81,7 +81,15 @@ void main(){
   float d=vU.x, s=vU.y, hw=vI.x, L=vI.y, ad=abs(d); int fl=int(vJ.y+.5); vec3 n=normalize(vN);
   float grain=vnoise(vP.xz*9.), big=fbm(vP.xz*.35); vec3 c; float gloss=0.;
   if(vK<.5){
-    c=vec3(.235,.24,.25)*(.82+.3*big+.12*grain);
+    // Photographed stones, sampled twice at two sizes and angles so the tile does not show.
+    float stone=texture(uAsphalt,vP.xz/1.9).r, broad=texture(uAsphalt,mat2(.8,.6,-.6,.8)*vP.xz/17.).r;
+    c=vec3(.235,.24,.25)*(.86+.24*big)*(1.+(stone-.5)*.55+(broad-.5)*.4);
+    // Trench repairs, darker and smoother, and here and there a manhole in the lane.
+    vec2 cell=vec2(floor(s/13.),floor(d/3.2)); float hp=h21(cell+vI.y);
+    if(hp<.11){ vec2 q=vec2(s-(cell.x+.5)*13.,d-(cell.y+.5)*3.2), e=abs(q)-vec2(1.+3.*h21(cell.yx+3.),.55+.8*h21(cell+7.)); float out_=max(e.x,e.y);
+      c*=1.-(.2-.1*step(.055,hp))*(1.-smoothstep(-.02,.02,out_)); c*=1.-.3*(1.-smoothstep(.015,.04,abs(out_))); }
+    float k=floor(s/27.); vec2 mh=vec2(s-(k+.3+.4*h21(vec2(k,vI.y)))*27.,abs(d)-1.7); float rr=length(mh);
+    if(rr<.45&&hw>4.&&h21(vec2(k*3.,vI.y+1.))<.6){ float ring=step(.34,rr), tread=step(.5,fract((mh.x+mh.y)*7.))*step(.5,fract((mh.x-mh.y)*7.)); c=mix(vec3(.2,.19,.18)*(.85+.45*tread),vec3(.13),ring); gloss+=.12; }
     if((fl&2)!=0) c=vec3(.30,.30,.30)*(.9+.2*grain);
     if((fl&16)!=0){ vec2 g=vP.xz*vec2(1.6,3.2); g.x+=.5*step(.5,fract(g.y*.5)); vec2 q=abs(fract(g)-.5); c=vec3(.60,.31,.24)*(.8+.35*h21(floor(g)))*(1.-.35*smoothstep(.40,.48,max(q.x,q.y))*exp(-length(vP-eye.xyz)*.05)); }
     float a=s-vI.z, b=L-vI.w-s, in0=min(a,b);           // distance inside each stop line
