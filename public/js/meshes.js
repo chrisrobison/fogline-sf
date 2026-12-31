@@ -1,5 +1,5 @@
 // Every model in the game is built here from boxes, lofts and lathes. No asset files.
-import { TAU } from './math.js';
+import { TAU, clamp, lerp } from './math.js';
 import { TREES, treeMesh } from './trees.js';
 
 /** Material ids, matched in shaders.js modelFS. */
@@ -27,6 +27,20 @@ class Builder {
     for (let k = 0; k + 1 < path.length; k++) for (let j = 0; j < seg; j++) { const [a, b, c, d] = [ring(path[k], j), ring(path[k + 1], j), ring(path[k + 1], j + 1), ring(path[k], j + 1)]; this.smooth([a[0], b[0], c[0]], [a[1], b[1], c[1]], col, m); this.smooth([a[0], c[0], d[0]], [a[1], c[1], d[1]], col, m); }
     return this;
   }
+  /** A smooth surface through rows of points. Normals are averaged across neighbours, so it shades as one curved skin.
+      wrap joins each row's end to its start. */
+  skin(rows, col, m, wrap = true) {
+    const R = rows.length, C = rows[0].length, at = (i, j) => rows[clamp(i, 0, R - 1)][wrap ? (j + C) % C : clamp(j, 0, C - 1)];
+    const N = rows.map((row, i) => row.map((_, j) => { const a = at(i + 1, j), b = at(i - 1, j), c = at(i, j + 1), d = at(i, j - 1), u = [a[0] - b[0], a[1] - b[1], a[2] - b[2]], v = [c[0] - d[0], c[1] - d[1], c[2] - d[2]];
+      const n = [v[1] * u[2] - v[2] * u[1], v[2] * u[0] - v[0] * u[2], v[0] * u[1] - v[1] * u[0]], l = Math.hypot(...n) || 1; return n.map(x => x / l); }));
+    for (let i = 0; i + 1 < R; i++) for (let j = 0; j < (wrap ? C : C - 1); j++) {
+      const k = (j + 1) % C, P = [rows[i][j], rows[i][k], rows[i + 1][k], rows[i + 1][j]], n = [N[i][j], N[i][k], N[i + 1][k], N[i + 1][j]];
+      this.smooth([P[0], P[1], P[2]], [n[0], n[1], n[2]], col, m); this.smooth([P[0], P[2], P[3]], [n[0], n[2], n[3]], col, m);
+    }
+    return this;
+  }
+  /** A round-ended shape up the y axis through [y, radius x, radius z] rings, bottom to top. */
+  round(prof, seg, col, m, ox = 0, oz = 0) { return this.skin(prof.map(([y, rx, rz = rx]) => Array.from({ length: seg }, (_, j) => { const a = -j / seg * TAU; return [ox + Math.cos(a) * rx, y, oz + Math.sin(a) * rz]; })), col, m); }
   /** Axis box; top may be inset (tx,tz) for tapered shapes. */
   box(x0, x1, y0, y1, z0, z1, col = C.white, m = 0, tx = 0, tz = 0) {
     const a = [x0, y0, z0], b = [x1, y0, z0], c = [x1, y0, z1], d = [x0, y0, z1], e = [x0 + tx, y1, z0 + tz], f = [x1 - tx, y1, z0 + tz], g = [x1 - tx, y1, z1 - tz], h = [x0 + tx, y1, z1 - tz];
@@ -48,13 +62,15 @@ class Builder {
     }
     return this;
   }
-  /** Cylinder along x, for wheels. */
-  axle(x0, x1, r, seg, col, hub) {
-    const p = (x, a, q = r) => [x, Math.cos(a / seg * TAU) * q, Math.sin(a / seg * TAU) * q];
-    for (let j = 0; j < seg; j++) {
-      this.quad(p(x0, j), p(x0, j + 1), p(x1, j + 1), p(x1, j), col, 0);
-      for (const [x, f] of [[x0, 0], [x1, 1]]) { const a = [x, 0, 0], b = p(x, j), c = p(x, j + 1); f ? this.tri(a, b, c, col, 0) : this.tri(a, c, b, col, 0);
-        const e = x + (f ? 0.012 : -0.012), h = [e, 0, 0], u = p(e, j, r * 0.6), w = p(e, j + 1, r * 0.6); f ? this.tri(h, u, w, j % 2 ? hub : C.dark, 0) : this.tri(h, w, u, j % 2 ? hub : C.dark, 0); }
+  /** A tyre with rounded shoulders and a spoked rim: radius 1, width 1 along x. */
+  wheel(seg = 20) {
+    const p = (x, r, j) => [x, Math.cos(j / seg * TAU) * r, Math.sin(j / seg * TAU) * r];
+    this.skin([[-0.4, 0.62], [-0.5, 0.74], [-0.47, 0.93], [-0.33, 1], [0.33, 1], [0.47, 0.93], [0.5, 0.74], [0.4, 0.62]].map(([x, r]) => Array.from({ length: seg }, (_, j) => p(x, r, j))), C.black, 0);
+    for (const k of [-1, 1]) for (let j = 0; j < seg; j++) {
+      const ring = (x0, r0, x1, r1, col) => { const q = [p(x0 * k, r0, j), p(x1 * k, r1, j), p(x1 * k, r1, j + 1), p(x0 * k, r0, j + 1)]; if (k < 0) q.reverse(); this.quad(...q, col, 0); };
+      const spoke = j % 4 < 2;
+      ring(0.4, 0.62, 0.5, 0.58, C.chrome); ring(0.5, 0.58, 0.44, 0.5, C.grey);
+      ring(0.44, 0.5, spoke ? 0.46 : 0.3, 0.16, spoke ? C.chrome : C.dark); ring(spoke ? 0.46 : 0.3, 0.16, 0.5, 0, C.grey);
     }
     return this;
   }
@@ -91,14 +107,34 @@ function car(o) {
   return s => {
     const b = new Builder(), L = s.len / 2, W = s.wid / 2, lift = o.high ? 0.42 : o.low ? 0.2 : 0.28, y = o.belt, H = s.h;
     const nose = y - (o.low ? 0.24 : 0.16), wr = o.high ? 0.4 : 0.34, fz = -L + 0.85, rz = L - 0.85;
-    // lower body, front to back
-    b.loft([[-L, lift + 0.12, nose - 0.12, W * 0.82, W * 0.74], [-L + 0.18, lift, nose, W * 0.95, W * 0.86], [-L + o.hood, lift - 0.04, y, W, W * 0.9], [L - Math.max(o.trunk, 0.3), lift - 0.04, y + 0.03, W, W * 0.9], [L - 0.12, lift, y - 0.02, W * 0.96, W * 0.86], [L, lift + 0.12, y - 0.16, W * 0.86, W * 0.78]], C.white, MAT.paint);
-    // cabin: glass wedge with painted roof
-    const f0 = -L + o.hood - 0.08, f1 = f0 + (o.low ? 0.95 : 0.62), r1 = L - o.trunk - (o.trunk > 0.5 ? 0.45 : 0.12), r0 = L - o.trunk + 0.02, w0 = W * 0.88, w1 = W * 0.7;
-    const top = H - 0.05, A = [[-w0, y, f0], [w0, y, f0], [w0, y, r0], [-w0, y, r0]], B = [[-w1, top, f1], [w1, top, f1], [w1, top, r1], [-w1, top, r1]];
-    for (let k = 0; k < 4; k++) { const n = (k + 1) % 4; b.quad(A[k], B[k], B[n], A[n], C.black, MAT.glass); }
-    b.box(-w1 - 0.02, w1 + 0.02, top - 0.02, H, f1 - 0.04, r1 + 0.04, C.white, MAT.paint, 0.06, 0.08);
-    for (const sx of [-1, 1]) for (const z of [(f1 + r1) / 2 - 0.02]) b.quad([sx * w0 * 1.005, y, z - 0.07], [sx * w1 * 1.01, top, z - 0.05], [sx * w1 * 1.01, top, z + 0.05], [sx * w0 * 1.005, y, z + 0.07], C.white, MAT.paint), b.quad([sx * w0 * 1.005, y, z + 0.07], [sx * w1 * 1.01, top, z + 0.05], [sx * w1 * 1.01, top, z - 0.05], [sx * w0 * 1.005, y, z - 0.07], C.white, MAT.paint);
+    // Lower body: cross sections every few centimetres, lifted over each wheel to make real arches.
+    const along = pts => z => { let i = 1; while (i < pts.length - 1 && z > pts[i][0]) i++; const [z0, v0] = pts[i - 1], [z1, v1] = pts[i]; return lerp(v0, v1, clamp((z - z0) / (z1 - z0 || 1), 0, 1)); };
+    const top = along([[-L, nose - 0.16], [-L + 0.1, nose - 0.04], [-L + 0.35, nose + 0.04], [-L + o.hood, y], [L - Math.max(o.trunk, 0.3), y + 0.03], [L - 0.14, y - 0.02], [L, y - 0.16]]);
+    const wide = along([[-L, W * 0.74], [-L + 0.12, W * 0.88], [-L + 0.5, W * 0.99], [-L + 1.2, W], [L - 0.9, W], [L - 0.3, W * 0.96], [L, W * 0.82]]);
+    const low = along([[-L, lift + 0.13], [-L + 0.22, lift], [L - 0.22, lift], [L, lift + 0.13]]);
+    const R = wr + 0.075, arch = z => { let v = low(z); for (const w of [fz, rz]) if (Math.abs(z - w) < R) v = Math.max(v, wr + Math.sqrt(R * R - (z - w) ** 2)); return v; };
+    const zs = [-L, -L + 0.04, -L + 0.12, -L + 0.22, -L + 0.4, -L + o.hood, L - Math.max(o.trunk, 0.3), L - 0.3, L - 0.14, L - 0.04, L, 0];
+    for (const w of [fz, rz]) for (let k = 0; k <= 10; k++) zs.push(w + Math.cos(k / 10 * Math.PI) * R);
+    zs.sort((p, q) => p - q);
+    const section = z => { const t = top(z), w = wide(z), bt = Math.min(arch(z), t - 0.12), u = f => bt + (t - bt) * f;
+      const half = [[w * 0.5, bt], [w * 0.95, bt], [w * 0.99, u(0.18)], [w, u(0.55)], [w * 0.975, u(0.84)], [w * 0.9, t - 0.012], [w * 0.55, t + 0.022]];
+      return [[0, bt, z], ...half.map(([x, v]) => [x, v, z]), [0, t + 0.035, z], ...half.reverse().map(([x, v]) => [-x, v, z])]; };
+    const rows = zs.map(section);
+    b.skin(rows, C.white, MAT.paint);
+    for (const [row, z, dir] of [[rows[0], -L, -1], [rows.at(-1), L, 1]]) { const c = [0, (low(z) + top(z)) / 2, z + dir * 0.015]; row.forEach((p, j) => { const q = row[(j + 1) % row.length]; dir < 0 ? b.tri(c, q, p, C.white, MAT.paint) : b.tri(c, p, q, C.white, MAT.paint); }); }
+    for (const z of [fz, rz]) b.box(-W + 0.3, W - 0.3, wr * 0.8, wr + R - 0.02, z - R, z + R, C.black, 0);       // wheel wells
+    // Cabin: a rounded glasshouse, a painted roof over it and the pillars that hold it up.
+    const f0 = -L + o.hood - 0.1, f1 = f0 + (o.low ? 1.0 : 0.66), r1 = L - o.trunk - (o.trunk > 0.5 ? 0.45 : 0.14), r0 = L - o.trunk + 0.04, w0 = W * 0.89, w1 = W * 0.7;
+    const roof = along([[f0, y], [f1 - 0.2, H - 0.13], [f1 + 0.1, H - 0.035], [(f1 + r1) / 2, H - 0.015], [r1 - 0.1, H - 0.035], [r1 + 0.12, H - 0.13], [r0, y + 0.02]]);
+    const cz = [f0, lerp(f0, f1, 0.35), lerp(f0, f1, 0.7), f1, f1 + 0.1, (f1 + r1) / 2, r1 - 0.1, r1, lerp(r1, r0, 0.35), lerp(r1, r0, 0.7), r0];
+    const sideAt = t => lerp(w0, w1, clamp((t - y) / (H - y), 0, 1));
+    const cabin = z => { const t = roof(z), w = sideAt(t), half = [[w0, y - 0.03], [lerp(w0, w, 0.5) * 1.008, (y + t) / 2], [w, t - 0.045], [w * 0.82, t]]; return [...half.map(([x, v]) => [x, v, z]), [0, t + 0.02, z], ...half.reverse().map(([x, v]) => [-x, v, z])]; };
+    b.skin(cz.map(cabin), C.black, MAT.glass, false);
+    b.skin(cz.filter(z => z >= f1 - 0.01 && z <= r1 + 0.01).map(z => cabin(z).slice(2, 7).map(([x, v, q]) => [x * 1.012, v + 0.012, q])), C.white, MAT.paint, false);
+    const pillar = (z0, z1, r) => { for (const sx of [-1, 1]) b.tube([[sx * w0 * 1.004, y - 0.02, z0, r], [sx * lerp(w0, sideAt(roof(z1)), 0.5) * 1.012, (y + roof(z1)) / 2, lerp(z0, z1, 0.55), r], [sx * sideAt(roof(z1)) * 1.004, roof(z1) - 0.035, z1, r]], 6, C.white, MAT.paint); };
+    pillar(f0, f1, 0.035); pillar((f1 + r1) / 2 - 0.02, (f1 + r1) / 2, 0.045); pillar(r0, r1, o.trunk > 0.5 ? 0.05 : 0.07);
+    // Door gaps and handles.
+    for (const sx of [-1, 1]) for (const z of [f0 + 0.28, (f1 + r1) / 2, r1 + 0.02]) { if (z > rz - R && z < rz + R) continue; const x = sx * (wide(z) + 0.004); b.box(x - 0.004, x + 0.004, low(z) + 0.14, top(z) - 0.09, z - 0.008, z + 0.008, C.dark, 0); if (z < r1) b.box(x - 0.012, x + 0.012, y - 0.13, y - 0.1, z + 0.14, z + 0.3, C.chrome, 0); }
     // trim: bumpers, lamps, plates, arches, mirrors, grille
     b.box(-W * 0.86, W * 0.86, lift, lift + 0.2, -L - 0.07, -L + 0.12, C.dark, 0); b.box(-W * 0.88, W * 0.88, lift, lift + 0.2, L - 0.12, L + 0.07, C.dark, 0);
     b.box(-W * 0.36, W * 0.36, lift + 0.22, nose - 0.14, -L - 0.02, -L + 0.05, C.black, 0);
@@ -106,7 +142,6 @@ function car(o) {
       const p = (a, c) => sx > 0 ? [a, c] : [-c, -a];
       b.box(...p(W * 0.42, W * 0.78), nose - 0.3, nose - 0.14, -L - 0.03, -L + 0.2, C.white, MAT.head); b.box(...p(W * 0.44, W * 0.84), y - 0.34, y - 0.18, L - 0.2, L + 0.02, C.white, MAT.tail);
       b.box(...p(W * 0.92, W * 1.1), y + 0.02, y + 0.15, f0 + 0.3, f0 + 0.44, C.white, MAT.paint);
-      for (const z of [fz, rz]) b.box(...p(W * 0.8, W * 1.012), lift - 0.05, wr * 2 + 0.05, z - wr - 0.06, z + wr + 0.06, C.black, 0, 0, 0.12);
       b.box(...p(W * 0.9, W * 1.01), lift - 0.04, lift + 0.08, fz + wr, rz - wr, C.dark, 0);
     }
     if (o.spoiler) { b.box(-W * 0.9, W * 0.9, y + 0.22, y + 0.27, L - 0.35, L - 0.02, C.white, MAT.paint); for (const x of [-0.6, 0.55]) b.box(x, x + 0.05, y - 0.05, y + 0.23, L - 0.24, L - 0.12, C.dark, 0); }
@@ -159,10 +194,13 @@ function cableCar() {
 export function buildMeshes() {
   const m = {}, B = f => { const b = new Builder(); f(b); return b.done(); };
   for (const [k, s] of Object.entries(CARS)) m[k] = s.build(s);
-  m.wheel = B(b => b.axle(-0.5, 0.5, 1, 12, C.black, C.chrome));
-  m.limb = B(b => b.box(-0.5, 0.5, -1, 0, -0.5, 0.5, C.white, MAT.tint, 0.06, 0.06));         // hangs from its joint
-  m.torso = B(b => b.box(-0.5, 0.5, 0, 1, -0.5, 0.5, C.white, MAT.tint, -0.08, 0.02));
-  m.head = B(b => { b.box(-0.5, 0.5, 0, 0.9, -0.5, 0.5, C.white, MAT.tint, 0.08, 0.06); });
+  m.wheel = B(b => b.wheel());
+  // People: every part fits a unit box, so people.js can size them. limb, shoe and hand hang from the same joint.
+  m.limb = B(b => b.round([[-0.98, 0], [-0.95, 0.28], [-0.75, 0.34], [-0.52, 0.4], [-0.47, 0.37], [-0.2, 0.47], [-0.05, 0.5], [0.02, 0.38], [0.04, 0]], 8, C.white, MAT.tint));
+  m.shoe = B(b => b.round([[-1.01, 0], [-1, 0.5, 0.75], [-0.95, 0.52, 0.78], [-0.91, 0.36, 0.5], [-0.89, 0]], 10, C.dark, 0, 0, -0.22));
+  m.hand = B(b => b.round([[-1.14, 0], [-1.11, 0.24, 0.34], [-1.02, 0.34, 0.44], [-0.95, 0.25, 0.3], [-0.92, 0]], 8, C.white, MAT.tint));
+  m.torso = B(b => b.round([[0, 0], [0.03, 0.4, 0.46], [0.22, 0.38, 0.42], [0.45, 0.43, 0.47], [0.68, 0.53, 0.52], [0.85, 0.56, 0.46], [0.94, 0.46, 0.36], [0.99, 0.2, 0.24], [1.01, 0]], 12, C.white, MAT.tint));
+  m.head = B(b => b.round([[0, 0], [0.06, 0.26, 0.28], [0.2, 0.42, 0.44], [0.42, 0.5, 0.5], [0.64, 0.49, 0.5], [0.8, 0.38, 0.4], [0.89, 0.2, 0.22], [0.92, 0]], 12, C.white, MAT.tint));
   // Unit primitives for landmarks: footprint 1x1 (or diameter 1), height 0..1.
   m.cube = B(b => b.box(-0.5, 0.5, 0, 1, -0.5, 0.5, C.white, MAT.tint));
   m.cyl = B(b => b.lathe([[0.5, 0], [0.5, 1], [0, 1]], 18, C.white, MAT.tint));

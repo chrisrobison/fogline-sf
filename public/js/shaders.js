@@ -232,7 +232,7 @@ in vec3 vP,vN; flat in vec4 vC,vT,vQ; out vec4 o;
 // material in vC.a: 0 plain 1 paint 2 glass 3 headlight 4 taillight 5/6 beacon 7 foliage 8 lamp 10 matte tint. vQ: lights, brake, beacon, damage/windows
 void main(){
   int m=int(vC.a+.5); vec3 n=normalize(vN), c=vC.rgb, glow=vec3(0.); float gloss=0.;
-  if(m==1){ c=vT.rgb*vC.rgb; gloss=.75; c=mix(c,vec3(.10,.09,.08),vQ.w*(.35+.65*vnoise(vP.xy*3.+vP.z*2.))); }
+  if(m==1){ c=vT.rgb*vC.rgb; gloss=.3; c=mix(c,vec3(.10,.09,.08),vQ.w*(.35+.65*vnoise(vP.xy*3.+vP.z*2.))); }
   else if(m==2){ c=vec3(.07,.09,.11); gloss=1.; }
   else if(m==3){ c=vec3(.75); glow=vec3(1.,.95,.8)*(.25+vQ.x*2.2); }
   else if(m==4){ c=vec3(.5,.05,.05); glow=vec3(1.,.06,.03)*(.12+vQ.x*.5+vQ.y*1.6); }
@@ -243,6 +243,8 @@ void main(){
     if(vQ.w>0.&&abs(n.y)<.75){ float a=abs(n.x)>abs(n.z)?vP.z:vP.x; vec2 g=vec2(a/2.4,vP.y/3.6), w=fwidth(g); float far=clamp(max(w.x,w.y)*1.6-.25,0.,1.);
       vec2 q=abs(fract(g)-.5); float k=(1.-smoothstep(.32-w.x,.32+w.x,q.x))*(1.-smoothstep(.26-w.y,.26+w.y,q.y)); k=mix(k,.35,far);
       c=mix(c,vec3(.16,.20,.24),k*.75*vQ.w); gloss=k*.5; glow+=vec3(1.,.84,.6)*k*sun.w*mix(step(h21(floor(g)),.45),.45,far)*.7; } }
+  if(m==1||m==2){ vec3 v=normalize(eye.xyz-vP), rf=reflect(-v,n); float fr=.04+.5*pow(1.-max(dot(n,v),0.),4.);
+    vec3 env=mix(amb.rgb*.18,fog.rgb*.95+amb.rgb*.1,smoothstep(-.06,.1,rf.y)); env=mix(env,amb.rgb*.75,smoothstep(.15,.75,rf.y)); glow+=lin(env)*fr*(m==2?1.:.8); }
   o=done(lit(lin(c),n,vP,gloss)+glow,vP); }`;
 export const depthFS = `#version 300 es
 precision mediump float; void main(){}`;

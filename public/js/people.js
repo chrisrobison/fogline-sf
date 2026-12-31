@@ -46,11 +46,13 @@ export class Person {
     const part = (mesh, x, y, z, rx, sx, sy, sz, c, ry) => R.draw(mesh, limb(l, base, x * s, (y + bob) * s, z * s, rx, sx * s, sy * s, sz * s, ry), c[0], c[1], c[2]);
     if (!this.air && !this.down) R.contact(this.x, this.y, this.z, 0.95 * s, 0.85 * s, this.yaw, 0, 0.45);
     const flail = this.down && this.air ? Math.sin(this.t * 14) * 0.9 : 0;
-    part('limb', -0.105, 0.87, 0, sw + flail, 0.165, 0.87, 0.19, this.legs); part('limb', 0.105, 0.87, 0, -sw - flail, 0.165, 0.87, 0.19, this.legs);
-    part('torso', 0, 0.84, 0, -lean, 0.4, 0.62, 0.23, this.top); part('head', 0, 1.49, -lean * 0.6, 0, 0.21, 0.25, 0.23, this.skin);
-    part('head', 0, 1.63, 0.015 - lean * 0.6, 0, this.hat ? 0.27 : 0.225, 0.13, this.hat ? 0.31 : 0.25, this.hat || this.hair); if (!this.hat) part('head', 0, 1.5, 0.075 - lean * 0.6, 0, 0.22, 0.2, 0.12, this.hair);
-    const sleeve = this.sleeve ||= this.top.map(c => c * 0.78), hands = this.state === 'flee' ? 2.4 : 0, p = this.punch > 0 ? 1.5 * Math.sin(this.punch / 0.3 * Math.PI) : 0;
-    part('limb', -0.265, 1.43, 0, hands ? hands + sw * 0.4 : -sw * 0.8 - flail, 0.115, 0.62, 0.13, sleeve); part('limb', 0.265, 1.43, 0, this.aim ? Math.PI / 2 : p || (hands ? hands - sw * 0.4 : sw * 0.8 + flail), 0.115, 0.62, 0.13, sleeve);
+    const leg = (x, rx) => { part('limb', x, 0.9, 0, rx, 0.17, 0.89, 0.19, this.legs); part('shoe', x, 0.9, 0, rx, 0.17, 0.89, 0.19, this.legs); };
+    leg(-0.1, sw + flail); leg(0.1, -sw - flail);
+    part('torso', 0, 0.83, 0, -lean, 0.42, 0.66, 0.25, this.top); part('limb', 0, 1.56, -lean * 0.55, 0, 0.11, 0.13, 0.12, this.skin); part('head', 0, 1.5, -lean * 0.6, 0, 0.22, 0.27, 0.24, this.skin);
+    if (this.hat) part('head', 0, 1.67, 0.005 - lean * 0.6, 0, 0.27, 0.13, 0.31, this.hat); else { part('head', 0, 1.64, 0.022 - lean * 0.6, 0, 0.245, 0.135, 0.255, this.hair); part('head', 0, 1.52, 0.055 - lean * 0.6, 0, 0.225, 0.2, 0.17, this.hair); }
+    const sleeve = this.sleeve ||= this.top.map(c => c * 0.82), hands = this.state === 'flee' ? 2.4 : 0, p = this.punch > 0 ? 1.5 * Math.sin(this.punch / 0.3 * Math.PI) : 0;
+    const arm = (x, rx) => { part('limb', x, 1.42, 0, rx, 0.12, 0.58, 0.13, sleeve); part('hand', x, 1.42, 0, rx, 0.12, 0.58, 0.13, this.skin); };
+    arm(-0.255, hands ? hands + sw * 0.4 : -sw * 0.8 - flail); arm(0.255, this.aim ? Math.PI / 2 : p || (hands ? hands - sw * 0.4 : sw * 0.8 + flail));
     if (this.aim) { limb(l, base, 0.265 * s, 1.45 * s, -0.66 * s, 0, 1.3, 1.3, 1.3); R.draw('gun', l); }
   }
 }
