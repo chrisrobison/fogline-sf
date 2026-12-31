@@ -2,7 +2,7 @@
 
 An open-world driving caper on San Francisco's real street map, at half scale. Raw WebGL 2, native ES modules, and a small PHP + SQLite REST API.
 
-**No libraries, no build step, no asset files.** The code you read is the code that runs. Models, facades, sound and music are generated in code; the streets come from the city's own public data.
+**No libraries, no build step, no asset files.** The code you read is the code that runs. Models, facades, sound and music are generated in code; the streets and most real buildings come from the city's own public data, with tower shapes from OpenStreetMap.
 
 **Play it: https://chrisrobison.github.io/fogline-sf/**
 
@@ -154,4 +154,12 @@ A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wa
 
 ## License
 
-Code: [MIT](LICENSE). Street data in `streets.json` comes from the City and County of San Francisco via DataSF, public domain (PDDL), and so does `buildings.json`. `buildings-osm.json` is © OpenStreetMap contributors under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/): keep the credit in the game's menu, and share changes to that file under the same license.
+The code is released under the [MIT License](LICENSE). The map data comes from other sources and keeps its own terms; the MIT license does not cover it.
+
+| File in `public/data/` | Source | License |
+|---|---|---|
+| `streets.json` | City and County of San Francisco, via DataSF | Public domain (PDDL) |
+| `buildings.json` | DataSF Building Footprints | Public domain (PDDL) |
+| `buildings-osm.json` | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), via Overture Maps | [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+
+If you redistribute `buildings-osm.json`, or a database adapted from it, keep the OpenStreetMap credit and follow the ODbL.
