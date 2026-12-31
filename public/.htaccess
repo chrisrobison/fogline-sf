@@ -1,0 +1,6 @@
+# The shared city. PHP starts the Node server if need be; Apache passes the WebSocket on to it.
+# Needs mod_rewrite, mod_proxy, mod_proxy_http and mod_proxy_wstunnel.
+RewriteEngine On
+RewriteRule ^mp\.json$ mp.php [L]
+RewriteCond %{HTTP:Upgrade} =websocket [NC]
+RewriteRule ^ws$ ws://127.0.0.1:8090/ws [P,L]

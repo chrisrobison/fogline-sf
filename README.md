@@ -25,6 +25,8 @@ Open http://localhost:8080 and pick **Play together**. Everyone who opens that a
 - Shared race times stay in that city. They do not go on the PHP leaderboards.
 - Aim is not corrected for lag, so lead a moving target slightly.
 
+With Apache and PHP you do not have to start it yourself. `public/.htaccess` sends `mp.json` to PHP, which starts the server on 127.0.0.1:8090 if it is not running, and passes the WebSocket on to it. It needs `mod_rewrite`, `mod_proxy_http` and `mod_proxy_wstunnel`, and `storage/` writable by PHP. Output goes to `storage/node.log`. The server stays up until it is stopped or the machine or PHP-FPM restarts; after changing its code, stop it and the next visit starts the new one. `FOGLINE_NODE` names the Node to use. To change the port, set `FOGLINE_PORT` for PHP and edit `public/.htaccess` to match.
+
 Other settings: `PORT`, `HOST`, `FOGLINE_PLAYERS`, `FOGLINE_WORLD`. To put it behind nginx next to the PHP site, so that the button appears there (use https and keep the `Host` header, which the server checks):
 
     location = /mp.json { proxy_pass http://127.0.0.1:8080; }

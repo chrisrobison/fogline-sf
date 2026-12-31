@@ -1,0 +1,4 @@
+# For when the whole repository is inside a document root: the game is in public/.
+Options -Indexes
+RewriteEngine On
+RewriteRule ^$ public/ [R=302,L]

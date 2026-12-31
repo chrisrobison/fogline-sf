@@ -40,7 +40,9 @@ const server = createServer(async (req, res) => {
 server.maxConnections = 200;
 const origins = (env.FOGLINE_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
 server.on('upgrade', (req, socket, head) => {
-  const from = req.headers.origin, own = from && URL.canParse(from) && new URL(from).host === req.headers.host;
+  // A proxy on this machine that rewrites Host says what the browser asked for in X-Forwarded-Host.
+  const local = /^(::ffff:)?127\.|^::1$/.test(socket.remoteAddress), host = (local && req.headers['x-forwarded-host']?.split(',').pop().trim()) || req.headers.host;
+  const from = req.headers.origin, own = from && URL.canParse(from) && new URL(from).host === host;
   if (req.url !== '/ws' || head.length || (from && !own && !origins.includes('*') && !origins.includes(from))) return socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');
   const ws = accept(req, socket); if (ws) room.connect(ws);
 });

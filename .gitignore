@@ -1,2 +1,4 @@
 storage/*.sqlite*
 storage/world.json*
+storage/node.log
+storage/node.lock
