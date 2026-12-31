@@ -163,5 +163,6 @@ The code is released under the [MIT License](LICENSE). The map data comes from o
 | `streets.json` | City and County of San Francisco, via DataSF | Public domain (PDDL) |
 | `buildings.json` | DataSF Building Footprints | Public domain (PDDL) |
 | `buildings-osm.json` | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), via Overture Maps | [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
+| `cars.json` | [Kenney Car Kit 3.1](https://kenney.nl/assets/car-kit), baked by `tools/build-cars.mjs` | [CC0](public/data/cars-LICENSE.txt) |
 
 If you redistribute `buildings-osm.json`, or a database adapted from it, keep the OpenStreetMap credit and follow the ODbL.

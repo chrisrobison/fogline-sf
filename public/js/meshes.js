@@ -1,4 +1,4 @@
-// Every model in the game is built here from boxes, lofts and lathes. No asset files.
+// Models are built here from boxes, lofts and lathes. Most cars are then swapped for modelled ones (carmodels.js).
 import { TAU } from './math.js';
 
 /** Material ids, matched in shaders.js modelFS. */

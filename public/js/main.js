@@ -4,6 +4,7 @@ import { buildAtlas } from './atlas.js';
 import { buildCity } from './city.js';
 import { buildLandmarks } from './landmarks.js';
 import { Renderer } from './render.js';
+import { loadCarModels } from './carmodels.js';
 import { Game, STILL } from './game.js';
 import { findServer, connect, Replica } from './net.js';
 import { Input } from './input.js';
@@ -22,10 +23,10 @@ const breathe = msg => { $('load').textContent = msg; return new Promise(r => se
 const json = async f => { const r = await fetch(`data/${f}.json`); if (!r.ok) throw new Error(`Could not load data/${f}.json`); return r.json(); };
 
 async function boot() {
-  const gl = createGL(canvas), [map, streets, places, missions, ...real] = await Promise.all(['city', 'streets', 'places', 'missions', 'buildings', 'buildings-osm'].map(json)); data = { places, missions };
+  const gl = createGL(canvas), carModels = loadCarModels(), [map, streets, places, missions, ...real] = await Promise.all(['city', 'streets', 'places', 'missions', 'buildings', 'buildings-osm'].map(json)); data = { places, missions };
   await breathe('Surveying the hills'); atlas = buildAtlas(map, streets); const marks = buildLandmarks(atlas);
   await breathe('Building fifty thousand houses'); city = buildCity(atlas, marks.reserved, real);
-  await breathe('Rolling in the fog'); renderer = new Renderer(gl, atlas, city, marks); hud = new Hud(atlas); city.parts = city.roofs = city.shapes = null; newGame();
+  await breathe('Rolling in the fog'); renderer = new Renderer(gl, atlas, city, marks, await carModels); hud = new Hud(atlas); city.parts = city.roofs = city.shapes = null; newGame();
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); keep(); $('net').textContent = 'The graphics driver restarted. Reload the page to carry on from your last save.'; renderer = null; });
   requestAnimationFrame(frame); $('load').hidden = true; $('nav').hidden = false; $('go').focus();
   findServer().then(url => { server = url; $('together').hidden = !url; });

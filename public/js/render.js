@@ -2,6 +2,7 @@
 import { program, buffer, attribs } from './gl.js';
 import * as S from './shaders.js';
 import { buildMeshes } from './meshes.js';
+import { useCarModels } from './carmodels.js';
 import { mat, mul, perspective, ortho, lookAt, pose, clamp, lerp, smooth, segPoint, triangulate, TAU } from './math.js';
 
 const CHUNK = 240, SHADOW = 2048, FRAME_FLOATS = 32 + 28;
@@ -10,7 +11,7 @@ const MODEL_LAYOUT = [[0, 3], [1, 3], [2, 4]], INST_LAYOUT = [[4, 4], [5, 4], [6
 const BLANK = new Float32Array(16);
 
 export class Renderer {
-  constructor(gl, atlas, city, landmarks) {
+  constructor(gl, atlas, city, landmarks, cars = {}) {
     this.gl = gl; this.atlas = atlas; this.scale = 1; this.far = 1500; this.glowList = [...landmarks.glows];
     this.prog = {
       terrain: program(gl, S.terrainVS, S.terrainFS), road: program(gl, S.roadVS, S.roadFS), build: program(gl, S.buildVS, S.buildFS), model: program(gl, S.modelVS, S.modelFS),
@@ -30,7 +31,7 @@ export class Renderer {
 
     // meshes and their dynamic instance batches
     this.mesh = {};
-    for (const [name, m] of Object.entries(buildMeshes())) {
+    for (const [name, m] of Object.entries(useCarModels(buildMeshes(), cars))) {
       const v = buffer(gl, m.v), ib = gl.createBuffer(), vao = gl.createVertexArray(), inst = gl.createBuffer();
       gl.bindVertexArray(vao); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, m.i, gl.STATIC_DRAW);
       attribs(gl, v, MODEL_LAYOUT); attribs(gl, inst, INST_LAYOUT, 1);
