@@ -10,6 +10,7 @@ layout(std140) uniform Frame {
   vec4 fog;     // rgb, fog-bank front (world x)
   vec4 headP;   // player headlights: position, on
   vec4 headD;   // direction
+  mat4 SM2;     // the wide shadow map
 };
 float h21(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
@@ -17,14 +18,23 @@ float vnoise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 float fbm(vec2 p){ return vnoise(p)*.55+vnoise(p*2.1+7.)*.3+vnoise(p*4.3+3.)*.15; }
 `;
 const LIGHT = `
-uniform highp sampler2DShadow uShadow;
-float shadow(vec3 p, vec3 n){
-  vec4 q=SM*vec4(p+n*.12,1.); vec3 s=q.xyz*.5+.5;
+uniform highp sampler2DShadow uShadow, uShadow2;
+// Two shadow maps: a sharp one round the player and a wide one for the blocks and hills beyond. Both softened.
+const vec2 TAPS[12]=vec2[](vec2(-.33,-.41),vec2(.59,-.22),vec2(.05,.11),vec2(-.71,.27),vec2(.31,.66),vec2(-.19,.83),vec2(.93,.29),vec2(-.88,-.35),vec2(.14,-.92),vec2(.66,-.73),vec2(-.56,-.83),vec2(-.45,.48));
+float wide(vec3 p, vec3 n){
+  vec4 q=SM2*vec4(p+n*.7,1.); vec3 s=q.xyz*.5+.5;
   if(any(lessThan(s.xy,vec2(.01)))||any(greaterThan(s.xy,vec2(.99)))||s.z>1.) return 1.;
-  float e=1./2048., v=0.;
-  v+=texture(uShadow,vec3(s.xy+vec2(-e,-e)*.7,s.z)); v+=texture(uShadow,vec3(s.xy+vec2(e,-e)*.7,s.z));
-  v+=texture(uShadow,vec3(s.xy+vec2(-e,e)*.7,s.z)); v+=texture(uShadow,vec3(s.xy+vec2(e,e)*.7,s.z));
-  vec2 k=abs(s.xy-.5)*2.; return mix(v*.25,1.,smoothstep(.85,.98,max(k.x,k.y)));
+  float e=.75/2048., v=0.;
+  v+=texture(uShadow2,vec3(s.xy+vec2(-e,-e),s.z)); v+=texture(uShadow2,vec3(s.xy+vec2(e,-e),s.z));
+  v+=texture(uShadow2,vec3(s.xy+vec2(-e,e),s.z)); v+=texture(uShadow2,vec3(s.xy+vec2(e,e),s.z));
+  vec2 k=abs(s.xy-.5)*2.; return mix(v*.25,1.,smoothstep(.8,.98,max(k.x,k.y)));
+}
+float shadow(vec3 p, vec3 n){
+  vec4 q=SM*vec4(p+n*.12,1.); vec3 s=q.xyz*.5+.5; vec2 k=abs(s.xy-.5)*2.; float edge=smoothstep(.82,.97,max(k.x,k.y));
+  if(edge>=1.||s.z>1.) return wide(p,n);
+  float a=h21(gl_FragCoord.xy)*6.283, ca=cos(a), sa=sin(a), v=0.; mat2 m=mat2(ca,sa,-sa,ca)*(2.6/2048.);
+  for(int i=0;i<12;i++) v+=texture(uShadow,vec3(s.xy+m*TAPS[i],s.z));
+  return edge>0.?mix(v/12.,wide(p,n),edge):v/12.;
 }
 vec3 lit(vec3 a, vec3 n, vec3 p, float gloss){
   vec3 v=normalize(eye.xyz-p); float nl=max(dot(n,sun.xyz),0.), sh=nl>0.?shadow(p,n):0.;
@@ -179,7 +189,7 @@ void main(){
   else if(m==3){ c=vec3(.75); glow=vec3(1.,.95,.8)*(.25+vQ.x*2.2); }
   else if(m==4){ c=vec3(.5,.05,.05); glow=vec3(1.,.06,.03)*(.12+vQ.x*.5+vQ.y*1.6); }
   else if(m==5||m==6){ float t=fract(eye.w*2.2+(m==5?0.:.5)); c=m==5?vec3(.6,.08,.08):vec3(.08,.15,.6); glow=(m==5?vec3(1.,.05,.05):vec3(.1,.25,1.))*(vQ.z>.5?4.*step(t,.45)+.2:.15); }
-  else if(m==7){ c=vC.rgb*vT.rgb*(.75+.5*vnoise(vP.xz*2.+vP.y*2.)); }
+  else if(m==7){ c=vC.rgb*vT.rgb*(.85+.45*vnoise(vP.xz*2.+vP.y*2.)); glow=lin(c)*(amb.rgb*.3+sunCol.rgb*.13); }   // light through leaves
   else if(m==8){ glow=vec3(1.,.74,.42)*(.1+sun.w*3.)*(1.-vQ.w); }
   else if(m==10){ c=vT.rgb*vC.rgb; glow=c*vT.a*sun.w;
     if(vQ.w>0.&&abs(n.y)<.75){ float a=abs(n.x)>abs(n.z)?vP.z:vP.x; vec2 g=vec2(a/2.4,vP.y/3.6), w=fwidth(g); float far=clamp(max(w.x,w.y)*1.6-.25,0.,1.);
@@ -215,12 +225,37 @@ export const spriteVS = HEAD + `
 layout(location=0) in vec2 aP; layout(location=4) in vec4 iA; layout(location=5) in vec4 iC; layout(location=6) in vec2 iK; uniform vec4 uR,uU;
 out vec2 vU; flat out vec4 vC; flat out float vK; out vec3 vP;
 void main(){ vU=aP*2.; vC=iC; vK=iK.x; vec3 p=iA.xyz; float w=iA.w;
-  if(iK.x>1.5){ p+=vec3(aP.x*w,(aP.y+.5)*iK.y,0.)*vec3(uR.x,1.,0.)+vec3(0.,0.,aP.x*w*uR.z); } else p+=(uR.xyz*aP.x+uU.xyz*aP.y)*w;
-  vP=p; gl_Position=VP*vec4(p,1.); if(iK.x>.5&&iK.x<1.5) gl_Position.z-=.0006*gl_Position.w; }`;
+  if(iK.x>1.5){ p+=vec3(aP.x*w,(aP.y+.5)*iK.y,0.)*vec3(uR.x,1.,0.)+vec3(0.,0.,aP.x*w*uR.z); } else if(iK.x<2.5) p+=(uR.xyz*aP.x+uU.xyz*aP.y)*w;
+  else{ float c=cos(iC.r), s=sin(iC.r); p+=vec3(c*aP.x*w+s*aP.y*iC.g, sin(iC.b)*aP.y*iC.g, s*aP.x*w-c*aP.y*iC.g); }
+  vP=p; gl_Position=VP*vec4(p,1.); if(iK.x>.5&&iK.x<1.5) gl_Position.z-=.0006*gl_Position.w; if(iK.x>2.5) gl_Position.z-=.0004*gl_Position.w; }`;
 export const spriteFS = HEAD + LIGHT + `
 in vec2 vU; flat in vec4 vC; flat in float vK; in vec3 vP; out vec4 o;
-// kind 0 smoke, 1 glow (additive), 2 beam (additive column)
+// kind 0 smoke, 1 glow (additive), 2 beam (additive column), 3 the soft dark patch under something standing on the ground
 void main(){ float r=length(vU), a;
   if(vK<.5){ a=smoothstep(1.,.2,r)*vC.a*(.6+.6*vnoise(vU*2.+vP.xz)); vec3 c=vC.rgb*(amb.rgb+sunCol.rgb*.4); c=air(c,vP); o=vec4(pow(c,vec3(.45))*a,a); }
   else if(vK<1.5){ a=pow(max(1.-r,0.),2.4)*vC.a; o=vec4(vC.rgb*a*exp(-length(vP-eye.xyz)*sunCol.w*.6),0.); }
+  else if(vK>2.5){ vec2 q=vU*vU; a=vC.a*smoothstep(1.,.25,sqrt(q.x*q.x+q.y*q.y))*exp(-length(vP-eye.xyz)*.006); o=vec4(0.,0.,0.,a); }
   else { a=(1.-abs(vU.x))*(.5-.5*vU.y)*vC.a; o=vec4(vC.rgb*a,0.); } }`;
+
+// --- ambient occlusion: how hemmed in each pixel is, worked out from the depth buffer -------------
+export const screenVS = `#version 300 es
+out vec2 vU; void main(){ vec2 p=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.); vU=p*.5+.5; gl_Position=vec4(p,0.,1.); }`;
+export const aoFS = `#version 300 es
+precision highp float; in vec2 vU; out vec4 o; uniform highp sampler2D uDepth; uniform vec4 uProj;   // x and y scale, near, far
+vec3 at(vec2 u){ vec2 size=vec2(textureSize(uDepth,0)); u=(floor(u*size)+.5)/size;       // the middle of a texel, or rounding stripes the ground
+  float z=-2.*uProj.z*uProj.w/((uProj.w+uProj.z)-(texture(uDepth,u).r*2.-1.)*(uProj.w-uProj.z)); return vec3((u*2.-1.)/uProj.xy*-z,z); }
+void main(){
+  vec2 size=vec2(textureSize(uDepth,0)), px=1./size, uv=(floor(vU*size)+.5)/size; vec3 p=at(uv); float dist=-p.z;
+  if(dist>140.){ o=vec4(1.); return; }
+  vec3 l=p-at(uv-vec2(px.x,0.)), r=at(uv+vec2(px.x,0.))-p, d=p-at(uv-vec2(0.,px.y)), u=at(uv+vec2(0.,px.y))-p;
+  vec3 n=normalize(cross(abs(l.z)<abs(r.z)?l:r, abs(d.z)<abs(u.z)?d:u));
+  const float R=1.1; vec2 rad=min(R*uProj.xy*.5/dist, vec2(.12));
+  float a=fract(52.98*fract(dot(gl_FragCoord.xy,vec2(.0671,.0058))))*6.283, occ=0.;
+  for(int i=0;i<14;i++){ float t=(float(i)+.5)/14., g=a+float(i)*2.4; vec3 v=at(uv+vec2(cos(g),sin(g))*rad*t)-p; float len=length(v)+1e-4;
+    occ+=max(0.,dot(n,v)/len-.08)*smoothstep(R*1.6,R*.4,len); }
+  o=vec4(1.-clamp(occ/14.*2.1,0.,.8)*smoothstep(140.,60.,dist)); }`;
+export const aoApplyFS = `#version 300 es
+precision highp float; in vec2 vU; out vec4 o; uniform sampler2D uAO;
+void main(){ vec2 px=1./vec2(textureSize(uAO,0)); float a=0.; for(int i=0;i<4;i++) for(int j=0;j<4;j++) a+=texture(uAO,vU+(vec2(i,j)-1.5)*px).r; o=vec4(vec3(a/16.),1.); }`;
+export const copyFS = `#version 300 es
+precision mediump float; in vec2 vU; out vec4 o; uniform sampler2D uImage; void main(){ o=texture(uImage,vU); }`;

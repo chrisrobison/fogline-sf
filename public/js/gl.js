@@ -1,6 +1,6 @@
 // The thinnest useful layer over raw WebGL2.
 export function createGL(canvas) {
-  const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
   if (!gl) throw new Error('This game needs WebGL 2, which this browser or device does not provide.');
   return gl;
 }

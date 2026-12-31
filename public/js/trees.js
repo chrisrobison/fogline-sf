@@ -32,10 +32,10 @@ function lump(b, [x, y, z, rad, flat], k, col, m, r) {
     b.smooth([V[a].p, V[c].p, V[d].p], [V[a].n, V[c].n, V[d].n], col, m);
 }
 /** Sprays of leaves over the surface of a lump: thin diamonds, seen from both sides. */
-function leaves(b, [x, y, z, rad, flat], col, bloom, n, leafM, r) {
+function leaves(b, [x, y, z, rad, flat], col, bloom, n, size, leafM, r) {
   for (let i = 0; i < n; i++) {
     const d = unit(r), q = 0.72 + r() * 0.42, p = [x + d[0] * rad * q, y + d[1] * rad * q * flat, z + d[2] * rad * q];
-    const u = norm(cross(d, unit(r))), w = cross(d, u), tilt = (r() - 0.5) * 0.9, len = 0.14 + r() * 0.1, wid = len * 0.55;
+    const u = norm(cross(d, unit(r))), w = cross(d, u), tilt = (r() - 0.5) * 0.9, len = (0.15 + r() * 0.11) * size, wid = len * 0.55;
     const P = (a, c, lift) => [p[0] + u[0] * a + w[0] * c + d[0] * lift, p[1] + u[1] * a + w[1] * c + d[1] * lift, p[2] + u[2] * a + w[2] * c + d[2] * lift];
     const A = P(-len, 0, -tilt * len), B = P(0, wid, 0), C = P(len, 0, tilt * len), D = P(0, -wid, 0), N = norm([d[0], d[1] + 0.35, d[2]]);
     const s = 0.8 + 0.3 * Math.max(0, d[1]) + r() * 0.2, c = (bloom && r() < 0.22 ? bloom : col).map(v => v * s);
@@ -57,6 +57,8 @@ function frond(b, a, len, droop, top, col, leafM, detail, r) {
 
 export function treeMesh(b, kind, detail, leafM) {
   const t = TREES[kind], r = rng(1000 + kind), [bark, girth, stem] = t.trunk, seg = detail ? 8 : 5;
+  // A tall kind is this mesh scaled up, so its leaves are made smaller and more numerous to match.
+  const grown = Math.max(1, (2.5 + (t.tall - 2.5) * 0.4) / 6);
   if (t.fronds) {
     const [n, len, droop] = t.fronds, top = stem;
     b.tube([[0, 0, 0, girth * 1.25], [0, 0.35, 0, girth], [0, top, 0, girth * 0.75]], seg, bark, 0);
@@ -69,6 +71,6 @@ export function treeMesh(b, kind, detail, leafM) {
   for (const l of t.lumps) {
     if (!detail) { lump(b, l, 1.02, t.bloom ? t.leaf.map((v, i) => v * 0.8 + t.bloom[i] * 0.2) : t.leaf, leafM, r); continue; }
     lump(b, l, t.sparse ? 0.4 : 0.6, t.leaf.map(v => v * 0.68), leafM, r);
-    leaves(b, l, t.leaf, t.bloom, Math.round(82 * l[3] * l[3] * (t.sparse || 1)) + 30, leafM, r);
+    leaves(b, l, t.leaf, t.bloom, Math.round((60 * l[3] * l[3] * (t.sparse || 1) + 25) * grown ** 1.3), 1 / grown, leafM, r);
   }
 }

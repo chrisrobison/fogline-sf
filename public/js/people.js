@@ -44,6 +44,7 @@ export class Person {
   draw(R) {
     const s = this.h, base = pose(this.m ||= mat(), this.x, this.y + (this.tilt < -0.3 ? 0.16 : 0), this.z, this.yaw, this.tilt), l = this.lm ||= mat(), w = clamp(this.speed / 5.5, 0, 1), sw = Math.sin(this.phase) * (0.35 + w * 0.6) * Math.min(1, this.speed), bob = Math.abs(Math.cos(this.phase)) * 0.05 * w, lean = w * 0.12;
     const part = (mesh, x, y, z, rx, sx, sy, sz, c, ry) => R.draw(mesh, limb(l, base, x * s, (y + bob) * s, z * s, rx, sx * s, sy * s, sz * s, ry), c[0], c[1], c[2]);
+    if (!this.air && !this.down) R.contact(this.x, this.y, this.z, 0.95 * s, 0.85 * s, this.yaw, 0, 0.45);
     const flail = this.down && this.air ? Math.sin(this.t * 14) * 0.9 : 0;
     part('limb', -0.105, 0.87, 0, sw + flail, 0.165, 0.87, 0.19, this.legs); part('limb', 0.105, 0.87, 0, -sw - flail, 0.165, 0.87, 0.19, this.legs);
     part('torso', 0, 0.84, 0, -lean, 0.4, 0.62, 0.23, this.top); part('head', 0, 1.49, -lean * 0.6, 0, 0.21, 0.25, 0.23, this.skin);
