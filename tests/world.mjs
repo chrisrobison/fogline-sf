@@ -15,9 +15,10 @@ const wet = atlas.edges.filter(e => !e.deck && [0.25, 0.5, 0.75].some(t => atlas
 ok('no one-way street traps traffic', live.every(n => n.edges.length < 2 || n.edges.some(e => legal(e, n))));
 const decks = atlas.edges.filter(e => e.w === 3); ok('freeways clear the ground', decks.every(e => e.A.y > atlas.terrain(e.A.x, e.A.z) - 0.1), `${decks.length} pieces`);
 ok('no street runs into the water', !wet.length, wet.map(e => e.name).join(', '));
-const city = buildCity(atlas, buildLandmarks(atlas).reserved, real);
+const inventory = JSON.parse(readFileSync(new URL('../public/data/trees.json', import.meta.url)));
+const city = buildCity(atlas, buildLandmarks(atlas).reserved, real, inventory);
 ok('blocks are built up', city.buildings.length > 40000, `${city.buildings.length} buildings`);
-ok('same city every time', buildCity(atlas, buildLandmarks(atlas).reserved, real).buildings.at(-1).seed === city.buildings.at(-1).seed);
+ok('same city every time', buildCity(atlas, buildLandmarks(atlas).reserved, real, inventory).buildings.at(-1).seed === city.buildings.at(-1).seed);
 
 const { missions, races, cast } = read('missions'), places = read('places'), ids = new Set(missions.map(m => m.id));
 ok('missions name real people and prerequisites', missions.every(m => cast[m.giver] && (m.needs || []).every(n => ids.has(n))));

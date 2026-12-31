@@ -1,5 +1,6 @@
 // Every model in the game is built here from boxes, lofts and lathes. No asset files.
 import { TAU } from './math.js';
+import { TREES, treeMesh } from './trees.js';
 
 /** Material ids, matched in shaders.js modelFS. */
 export const MAT = { plain: 0, paint: 1, glass: 2, head: 3, tail: 4, red: 5, blue: 6, leaf: 7, lamp: 8, tint: 10 };
@@ -17,6 +18,14 @@ class Builder {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
     let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return; nx /= l; ny /= l; nz /= l;
     for (const p of [a, b, c]) { this.i.push(this.i.length); this.v.push(...p, nx, ny, nz, ...col, m); }
+  }
+  /** A triangle with its own vertex normals, for round things. */
+  smooth(p, n, col, m) { for (let k = 0; k < 3; k++) { this.i.push(this.i.length); this.v.push(...p[k], ...n[k], ...col, m); } }
+  /** A tapering round limb through [x, y, z, radius] points, bottom to top. */
+  tube(path, seg, col, m) {
+    const ring = ([x, y, z, r], j) => { const a = j / seg * TAU, c = Math.cos(a), s = Math.sin(a); return [[x + c * r, y, z + s * r], [c, 0, s]]; };
+    for (let k = 0; k + 1 < path.length; k++) for (let j = 0; j < seg; j++) { const [a, b, c, d] = [ring(path[k], j), ring(path[k + 1], j), ring(path[k + 1], j + 1), ring(path[k], j + 1)]; this.smooth([a[0], b[0], c[0]], [a[1], b[1], c[1]], col, m); this.smooth([a[0], c[0], d[0]], [a[1], c[1], d[1]], col, m); }
+    return this;
   }
   /** Axis box; top may be inset (tx,tz) for tapered shapes. */
   box(x0, x1, y0, y1, z0, z1, col = C.white, m = 0, tx = 0, tz = 0) {
@@ -161,12 +170,7 @@ export function buildMeshes() {
   m.dome = B(b => b.lathe([0, 1, 2, 3, 4, 5].map(k => [Math.cos(k / 5 * Math.PI / 2) * 0.5, Math.sin(k / 5 * Math.PI / 2)]), 18, C.white, MAT.tint));
   m.pyr = B(b => b.box(-0.5, 0.5, 0, 1, -0.5, 0.5, C.white, MAT.tint, 0.485, 0.485));
   m.taper = B(b => b.lathe([[0.5, 0], [0.5, 0.35], [0.46, 0.7], [0.36, 0.93], [0.3, 1], [0, 1]], 20, C.white, MAT.tint));
-  const bark = [0.33, 0.25, 0.19];
-  m.tree0 = B(b => { b.lathe([[0.2, 0], [0.13, 2.4]], 5, bark, 0); b.blob(0, 4, 0, 1.9, 1.7, [0.32, 0.5, 0.24], MAT.leaf); b.blob(0.9, 3.4, 0.5, 1.2, 1.1, [0.26, 0.44, 0.2], MAT.leaf, 6); b.blob(-0.8, 3.6, -0.6, 1.2, 1.2, [0.36, 0.53, 0.25], MAT.leaf, 6); });
-  m.tree1 = B(b => { b.lathe([[0.32, 0], [0.22, 1], [0.2, 8.4]], 6, [0.46, 0.38, 0.3], 0); b.blob(0, 8.4, 0, 0.5, 0.5, [0.4, 0.42, 0.2], MAT.leaf, 6);
-    for (let k = 0; k < 11; k++) { const a = k / 11 * TAU, c = Math.cos(a), s = Math.sin(a), P = (r, y, w) => [[c * r - s * w, 8.5 + y, s * r + c * w], [c * r + s * w, 8.5 + y, s * r - c * w]], q = [P(0.1, 0.2, 0.1), P(1.2, 0.75, 0.36), P(2.2, 0.35, 0.3), P(2.9, -0.7, 0.05)];
-      for (let j = 0; j < 3; j++) { const [A, D] = q[j], [E, F] = q[j + 1]; b.quad(A, D, F, E, [0.3, 0.47, 0.2], MAT.leaf); b.quad(E, F, D, A, [0.24, 0.4, 0.17], MAT.leaf); } } });
-  m.tree2 = B(b => { b.lathe([[0.32, 0], [0.16, 4.5]], 5, bark, 0); for (const [x, y, z, r] of [[0, 6.3, 0, 2.3], [1.3, 5.1, 0.7, 1.7], [-1.4, 5.5, -0.5, 1.6], [0.2, 7.2, -0.4, 1.4]]) b.blob(x, y, z, r, r * 0.45, [0.16, 0.33, 0.2], MAT.leaf); });
+  for (let k = 0; k < TREES.length; k++) { m['tree' + k] = B(b => treeMesh(b, k, true, MAT.leaf)); m['treeFar' + k] = B(b => treeMesh(b, k, false, MAT.leaf)); }
   m.lamp = B(b => { b.lathe([[0.13, 0], [0.09, 0.7], [0.055, 5.6]], 5, [0.2, 0.24, 0.24], 0); b.box(-0.04, 0.04, 5.5, 5.58, -1.5, 0.05, [0.2, 0.24, 0.24], 0); b.box(-0.12, 0.12, 5.4, 5.5, -1.75, -1.2, C.white, MAT.lamp); });
   m.signal = B(b => { b.lathe([[0.09, 0], [0.07, 3.6]], 5, C.dark, 0); b.box(-0.17, 0.17, 2.7, 3.6, -0.17, 0.17, C.black, 0); });
   m.stop = B(b => { const Y = 2.45, front = face(-1, Y, -0.07), back = face(1, Y, -0.045), oct = r => Array.from({ length: 8 }, (_, k) => [Math.sin((k + 0.5) / 8 * TAU) * r, Math.cos((k + 0.5) / 8 * TAU) * r]);

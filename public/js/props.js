@@ -1,5 +1,6 @@
 // Trees, street lamps and traffic lights that can be knocked down.
 // Standing ones are part of the static city; a fallen one is hidden there and animated here until the player is long gone.
+import { PALMS } from './trees.js';
 import { mat, pose, clamp, damp, dist } from './math.js';
 
 /** need: closing speed (m/s) that fells it. tough: momentum it takes from the car. dmg: damage scale. h: height, r: trunk radius. */
@@ -13,7 +14,7 @@ const POST = {
   palm:   { need: 8, tough: 8, dmg: 1.05, h: 8, r: 0.3 },
   big:    { need: 11, tough: 11, dmg: 1.3, h: 6, r: 0.32 },
 };
-const kindOf = p => p.type !== 'tree' ? POST[p.type] : p.s < 0.5 ? POST.hedge : p.kind === 1 ? POST.palm : p.kind === 2 || p.s > 1.15 ? POST.big : POST.street;
+const kindOf = p => p.type !== 'tree' ? POST[p.type] : p.s < 0.5 ? POST.hedge : PALMS.has(p.kind) ? POST.palm : p.s > 1.6 ? POST.big : POST.street;
 
 export class Props {
   constructor(game) { this.g = game; this.fallen = []; this.tick = 0; }

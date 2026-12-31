@@ -4,7 +4,7 @@ import * as S from './shaders.js';
 import { buildMeshes } from './meshes.js';
 import { mat, mul, perspective, ortho, lookAt, pose, clamp, lerp, smooth, segPoint, triangulate, TAU } from './math.js';
 
-const CHUNK = 240, SHADOW = 2048, FRAME_FLOATS = 32 + 28;
+const GROVE = 64, LEAFY = 70, CHUNK = 240, SHADOW = 2048, FRAME_FLOATS = 32 + 28;
 const MODEL_LAYOUT = [[0, 3], [1, 3], [2, 4]], INST_LAYOUT = [[4, 4], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4]], INST = 24;
 
 const BLANK = new Float32Array(16);
@@ -183,7 +183,17 @@ export class Renderer {
   }
   buildProps(city) {
     const by = new Map(), add = (x, z, i) => { const c = this.chunk(x, z); let l = by.get(c); if (!l) by.set(c, l = []); l.push(i); };
-    for (const t of city.trees) add(t.x, t.z, Object.assign(t, { mesh: 'tree' + t.kind, m: pose(mat(), t.x, t.y - 0.1, t.z, t.seed * TAU, 0, 0, t.s, t.s * (0.85 + t.seed * 0.35), t.s), t: [0.8 + t.seed * 0.4, 0.9 + t.seed * 0.2, 0.8, 0], p: [0, 0, 0, 0] }));
+    // Trees have their own small cells, so only the few close by are drawn leaf by leaf.
+    const cells = new Map();
+    for (const t of city.trees) {
+      Object.assign(t, { mesh: 'tree' + t.kind, m: pose(mat(), t.x, t.y - 0.1, t.z, t.seed * TAU, 0, 0, t.s, t.s * (0.92 + t.seed * 0.16), t.s), t: [0.9 + t.seed * 0.2, 0.92 + (t.seed * 7 % 1) * 0.16, 0.9 + (t.seed * 3 % 1) * 0.2, 0], p: [0, 0, 0, 0] });
+      const i = Math.floor(t.x / GROVE), j = Math.floor(t.z / GROVE), k = i + ',' + j; let c = cells.get(k); if (!c) cells.set(k, c = { x: (i + 0.5) * GROVE, z: (j + 0.5) * GROVE, list: [] });
+      c.list.push(t);
+    }
+    this.groves = [...cells.values()].map(c => {
+      const far = c.list.map(t => ({ mesh: 'treeFar' + t.kind, m: t.m, t: t.t, p: t.p }));
+      const g = { x: c.x, z: c.z, near: this.staticModels(c.list), far: this.staticModels(far) }; c.list.forEach((t, i) => { t.slot2 = far[i].slot; }); return g;
+    });
     for (const l of city.lamps) add(l.x, l.z, Object.assign(l, { mesh: 'lamp', m: pose(mat(), l.x, l.y, l.z, l.yaw), t: [1, 1, 1, 0], p: [0, 0, 0, 0] }));
     for (const p of city.pillars) add(p.x, p.z, { mesh: 'cyl', m: pose(mat(), p.x, p.y, p.z, 0, 0, 0, 1.5, p.h, 1.5), t: [0.6, 0.59, 0.56, 0], p: [0, 0, 0, 0] });
     for (const [c, l] of by) c.props = this.staticModels(l);
@@ -191,7 +201,7 @@ export class Renderer {
   }
 
   /** Hide or restore one static prop by blanking its matrix in place. */
-  showProp(p, on) { const { gl } = this; gl.bindBuffer(gl.ARRAY_BUFFER, p.slot.buf); gl.bufferSubData(gl.ARRAY_BUFFER, p.slot.at, on ? p.m : BLANK); }
+  showProp(p, on) { const { gl } = this; for (const s of [p.slot, p.slot2]) if (s) { gl.bindBuffer(gl.ARRAY_BUFFER, s.buf); gl.bufferSubData(gl.ARRAY_BUFFER, s.at, on ? p.m : BLANK); } }
 
   /** Queue one instance of a mesh for this frame. */
   draw(name, m, r = 1, g = 1, b = 1, a = 0, p0 = 0, p1 = 0, p2 = 0, p3 = 0) {
@@ -239,7 +249,7 @@ export class Renderer {
 
     const near = [...this.chunks.values()].filter(c => Math.abs(c.x - fx) < R + 190 && Math.abs(c.z - fz) < R + 190);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo); gl.viewport(0, 0, SHADOW, SHADOW); gl.clear(gl.DEPTH_BUFFER_BIT); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 3); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo[1]);
-    gl.useProgram(prog.buildD); for (const c of near) this.drawBuildings(c); gl.useProgram(prog.shapeD); for (const c of near) this.drawShapes(c); gl.useProgram(prog.modelD); for (const c of near) this.drawStatic(c.props); this.drawDynamic(); this.drawStatic(this.landmarks); gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.useProgram(prog.buildD); for (const c of near) this.drawBuildings(c); gl.useProgram(prog.shapeD); for (const c of near) this.drawShapes(c); gl.useProgram(prog.modelD); for (const c of near) this.drawStatic(c.props); for (const g of this.groves) if (Math.hypot(g.x - fx, g.z - fz) < R + 60) this.drawStatic(g.far); this.drawDynamic(); this.drawStatic(this.landmarks); gl.disable(gl.POLYGON_OFFSET_FILL);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, Hh); gl.clear(gl.DEPTH_BUFFER_BIT | gl.COLOR_BUFFER_BIT); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, this.ubo[0]); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
     const vp = this.VP, vis = (c, far) => { const d = Math.hypot(c.x - cam.x, c.z - cam.z); if (d - c.r > far) return false; const y = clamp(cam.y, c.y0, c.y1), r = c.r + (c.y1 - c.y0) * 0.6;
@@ -247,6 +257,7 @@ export class Renderer {
     const all = [...this.chunks.values()].filter(c => vis(c, this.far)).sort((p, q) => (p.x - cam.x) ** 2 + (p.z - cam.z) ** 2 - (q.x - cam.x) ** 2 - (q.z - cam.z) ** 2);
     gl.useProgram(prog.model); this.drawDynamic(); this.drawStatic(this.landmarks);
     for (const c of all) if (Math.hypot(c.x - cam.x, c.z - cam.z) < this.far * 0.42 + c.r) this.drawStatic(c.props);
+    for (const g of this.groves) { const d = Math.hypot(g.x - cam.x, g.z - cam.z); if (d < this.far * 0.42 + GROVE && (d < GROVE || vis({ x: g.x, z: g.z, y0: 0, y1: 120, r: GROVE }, this.far))) this.drawStatic(d < LEAFY ? g.near : g.far); }
     gl.useProgram(prog.build); for (const c of all) this.drawBuildings(c); gl.useProgram(prog.shape); for (const c of all) this.drawShapes(c);
     gl.useProgram(prog.road); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, this.roadTex); gl.activeTexture(gl.TEXTURE0); const out = env.dark || []; gl.uniform1i(this.uOutN, out.length); if (out.length) gl.uniform2fv(this.uOut, out.flat()); for (const c of all) if (c.road) { gl.bindVertexArray(c.road); gl.drawElements(gl.TRIANGLES, c.roadN, gl.UNSIGNED_INT, 0); }
     gl.useProgram(prog.terrain); for (const c of this.terrain) if (vis(c, 3400)) { gl.bindVertexArray(c.vao); gl.drawElements(gl.TRIANGLES, this.terrainN, gl.UNSIGNED_SHORT, 0); }
