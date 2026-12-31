@@ -131,6 +131,30 @@ void main(){ vP=aP; vN=normalize(aN.xyz); vL=aN.y>.5?vec3(0.,1.,0.):aN.w>.5?vec3
 export const buildFS = HEAD + LIGHT + `
 in vec3 vP; flat in vec3 vN,vL; in vec2 vU; flat in vec4 vC; flat in vec3 vS; out vec4 o;
 float rect(vec2 p, vec2 h, vec2 f){ vec2 q=smoothstep(-f,f,h-abs(p)); return q.x*q.y; }
+// A window set back into the wall. q is where the eye meets the wall's surface, d the eye ray and s the direction to the sun
+// in the wall's own axes (along, up, out). The ray either lands on a side of the recess or goes on to the sash and glass,
+// and through the glass into a room faked as a box.
+const float DEPTH=.24;
+struct Pane { vec3 wall; float glass, sash, room; };
+Pane recess(vec2 q, vec2 h, vec3 d, vec3 s, vec3 trim, float seed, vec2 f, float arch){
+  float into=max(-d.z,.06); vec2 p=q+d.xy/into*DEPTH;
+  Pane o=Pane(vec3(0.),0.,0.,0.);
+  vec2 over=abs(p)-h;
+  if(max(over.x,over.y)>0.){                                       // a side, the sill or the head of the recess
+    bool side=over.x*abs(d.y)>over.y*abs(d.x);
+    if(over.x>0.&&over.y<=0.) side=true; if(over.y>0.&&over.x<=0.) side=false;
+    o.wall=trim*(side?.66:(p.y>0.?.45:1.08));
+    return o;
+  }
+  // The head and one side of the recess throw their shadow on the glass.
+  vec2 lit=p+s.xy/max(s.z,.05)*DEPTH; float dark=max(smoothstep(-f.x,f.x,abs(lit.x)-h.x),smoothstep(-f.y,f.y,abs(lit.y)-h.y));
+  float bar=1.-rect(p,h-.075,f);                                    // the frame
+  bar=max(bar,rect(vec2(0.,p.y-arch),vec2(h.x,.035),f));            // the rail between the two sashes
+  if(h.x>.8) bar=max(bar,rect(vec2(p.x,0.),vec2(.035,h.y),f));      // a mullion in wide ones
+  o.sash=bar; o.glass=1.-bar; o.room=dark;
+  o.wall=mix(trim,vec3(.93,.92,.9),.6)*(1.-.45*dark);
+  return o;
+}
 void main(){
   int st=int(vC.a+.5); vec3 base=vC.rgb, c=base, n=vN; float gloss=0.; vec3 glow=vec3(0.); float seed=vS.y;
   bool front=vL.z<-.5; float night=sun.w; vec3 v=normalize(vP-eye.xyz);
@@ -147,7 +171,11 @@ void main(){
     if(st==4) c*=.9+.12*step(.5,fract(vU.y*2.5+.5*step(.5,fract(vU.x*.8))));
     if(st==3||st==2){ if(st==2) c*=1.-.13*step(fract(vU.y*3.5),.16)*(1.-far); }
     float win=0., frame=0.; bool top=vU.y>vS.z-.5;
-    if(vU.y>F&&!top){ if(!(blank&&r>.22)){ win=rect(q,h,f); frame=rect(q,h+vec2(.14,.14),f)-win; } if(st==7) frame=0.; }
+    // The wall's own axes: along it, up, and out of it.
+    vec3 px=dFdx(vP), py=dFdy(vP); vec3 T=normalize(px*dFdy(vU).y-py*dFdx(vU).y+vec3(1e-6)); if(dot(T,px*dFdx(vU).x+py*dFdy(vU).x)<0.) T=-T;
+    vec3 ray=vec3(dot(v,T),v.y,dot(v,n)), sunl=vec3(dot(sun.xyz,T),sun.y,dot(sun.xyz,n));
+    float deep=st==7?0.:1.-far; bool punched=false;
+    if(vU.y>F&&!top){ if(!(blank&&r>.22)){ win=rect(q,h,f); frame=rect(q,h+vec2(.14,.14),f)-win; punched=true; } if(st==7) frame=0.; }
     else if(vU.y>0.&&front&&!top){                                             // ground floor, street side
       if(st==5||st==1||st==0||st==7){ float sh=rect(vec2(fract(g.x*.5)-.5,0.)*vec2(W*2.,1.)+vec2(0.,vU.y-1.45),vec2(W*.92,1.15),f); win=sh; r=.0; frame=0.;
         if(st==5&&vU.y>2.75){ c=mix(vec3(.75,.2,.16),vec3(.14,.3,.36),step(.5,seed)); glow+=c*night*.7; win=0.; }
@@ -159,13 +187,33 @@ void main(){
         float w=rect(vec2(vU.x-vS.x*.2,vU.y-1.7),vec2(1.1,.8),f); win=w; frame=rect(vec2(vU.x-vS.x*.2,vU.y-1.7),vec2(1.25,.95),f)-w; }
     }
     c=mix(c,trim,clamp(frame,0.,1.)*(st==0?.25:.8));
+    float pane=1., shade=0.;
+    if(punched){
+      // A sill standing proud of the wall, with its shadow under it, and a lintel over.
+      float below=q.y+h.y;
+      c=mix(c,trim*1.12,rect(vec2(q.x,below+.13),vec2(h.x+.2,.07),f)*deep);
+      c*=1.-.35*rect(vec2(q.x-clamp(-sunl.x*.2,-.12,.12),below+.27),vec2(h.x+.17,.08),f+.02)*deep;
+      c=mix(c,trim*.92,rect(vec2(q.x,q.y-h.y-.16),vec2(h.x+.14,.06),f)*deep*float(st!=0&&st!=4));
+    }
+    if(win>0.&&deep>0.&&(punched||frame>0.)){
+      Pane w=recess(q-(punched?vec2(0.):vec2(vU.x-vS.x*.2,vU.y-1.7)-q),punched?h:vec2(1.1,.8),ray,sunl,trim,seed,f,(st==2||st==4)?.12:-.05);
+      vec3 solid=w.wall; pane=mix(1.,w.glass,deep); shade=w.room*deep;
+      c=mix(c,solid,win*(1.-w.glass)*deep);
+    }
     if(win>0.){
       vec3 rf=reflect(v,n); float fr=.25+.75*pow(1.-abs(dot(v,n)),3.); vec3 sky=mix(vec3(.30,.36,.42),vec3(.62,.72,.80),clamp(rf.y*1.5+.3,0.,1.));
       vec3 gl=mix(vec3(.10,.13,.16),sky,fr*(st==7?.95:.7)); if(st==7) gl*=mix(vec3(.75,.9,1.),vec3(.9,1.,.95),seed);
       if(st!=7&&st!=4&&st!=0){ gl=mix(gl,vec3(.8,.76,.68),step(.2,q.y+.2*r)*step(.55,r2)*.6); }
-      c=mix(c,gl*mix(1.,.35,night),win); gloss=win*.7;
+      // Indoors: a ceiling light, a floor, furniture against the back wall.
+      vec3 inside=vec3(0.); if(deep>0.){ vec2 p=(punched?q:vec2(vU.x-vS.x*.2,vU.y-1.7)); vec3 d=ray; d.z=min(d.z,-.06);
+        vec2 half_=vec2(W*.5,F*.5); vec2 t2=(sign(d.xy)*half_-p)/(d.xy+sign(d.xy)*1e-4); float tb=2.2/-d.z, t=min(tb,min(t2.x,t2.y)); vec2 hit=p+d.xy*t; float back=-d.z*t/2.2;
+        float tone=t==t2.y?(d.y>0.?.95:.35):t==t2.x?.6:.75-.4*step(hit.y,-F*.14)*step(abs(hit.x-(r2-.5)*W*.5),W*.28);
+        inside=mix(vec3(.55,.42,.3),vec3(.42,.46,.52),r2)*tone*(1.-.35*back); }
+      gl=mix(gl,inside*.55,(1.-fr)*.7*deep*float(st!=7));
+      gl*=1.-.4*shade;
+      c=mix(c,gl*mix(1.,.35,night),win*pane); gloss=win*pane*.7;
       float on=step(r,(st==0||st==7)?.42:.36); vec3 warm=mix(vec3(1.,.72,.38),vec3(.95,.92,.8),step(.6,r2)); if(st==0||st==7) warm=mix(vec3(1.,.88,.66),vec3(.8,.92,1.),step(.7,r2));
-      glow+=warm*win*mix(on,.32,far)*night*(.10+.55*r2*r2)*(vU.y>F?1.:.55);
+      glow+=warm*win*pane*mix(vec3(1.),inside*1.9,deep*.8)*mix(on,.32,far)*night*(.10+.55*r2*r2)*(vU.y>F?1.:.55);
     }
     glow+=lin(base)*vec3(1.,.66,.34)*night*.35*exp(-max(vU.y,0.)*.28);
   }

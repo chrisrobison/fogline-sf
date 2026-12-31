@@ -161,7 +161,7 @@ export function buildCity(atlas, reserved = [], real = [], inventory = null) {
       const right = r() < 0.5 ? 1 : -1;
       part(right * b.w * 0.2, b.d / 2 + 0.35, b.w * 0.42, 0.9, hi + 3.3, b.y1 - 0.2, 'vic');      // bay window
       part(0, b.d / 2 + 0.2, b.w, 0.7, b.y1 - 0.5, b.y1 + 0.25, 'plain', trim);                    // cornice
-      part(-right * b.w * 0.24, b.d / 2 + 0.7, 1.5, 1.5, b.y0, hi + 0.9, 'plain', [0.62, 0.6, 0.56]); // stoop
+      for (let k = 0; k < 5; k++) part(-right * b.w * 0.24, b.d / 2 + 1.42 - k * 0.29, 1.4, 0.3, b.y0, hi + 0.18 * (k + 1), 'plain', [0.62, 0.6, 0.56]); // the stoop's steps
       if (r() < 0.6) roofs.push({ x: b.x, z: b.z, c, s, w: b.w, d: b.d, y0: b.y1, h: 2 + r() * 1.4, col: v(b.col.map(q => q * 0.45)), wall: b.col });
     } else if (style === 'stucco') {
       part(b.w * 0.16, b.d / 2 + 0.25, b.w * 0.5, 0.6, hi + 3, b.y1 - 0.8, 'stucco');
