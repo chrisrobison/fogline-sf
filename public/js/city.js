@@ -1,6 +1,7 @@
 // Fills the blocks: buildings, street trees, lamps, and collision boxes. Pure and deterministic.
 import { Grid, rng, segPoint, clamp, pick, inPoly } from './math.js';
 import { inside, along, legal, other } from './atlas.js';
+import { TREES } from './trees.js';
 
 const hex = h => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
 const PALETTE = {
@@ -51,14 +52,20 @@ function roadBlocks(b, e, m) {
   return false;
 }
 
+/** What grows in the parks, commonest first: cypress and gum, then whatever else. */
+const PARK = [11, 11, 11, 7, 7, 0, 2, 12];
+/** Is a point within a solid, box or outline? */
+const within = (b, x, z) => b.poly ? inPoly(b.poly, x, z) : Math.abs((x - b.x) * b.c + (z - b.z) * b.s) < b.w / 2 + 0.4 && Math.abs((z - b.z) * b.c - (x - b.x) * b.s) < b.d / 2 + 0.4;
+
 /** Shapes to try on a lot, [depth, width] factors: real blocks are often shallower than a building would like. */
 const FITS = [[1, 1], [0.72, 1], [0.52, 1], [0.6, 0.62], [0.42, 0.8]];
 
 /**
  * @param reserved boxes kept clear for landmarks
  * @param real data/buildings.json and data/buildings-osm.json: true outlines for part of the city
+ * @param inventory data/trees.json: the city's street trees
  */
-export function buildCity(atlas, reserved = [], real = []) {
+export function buildCity(atlas, reserved = [], real = [], inventory = null) {
   const r = rng(415), solids = new Grid(40), buildings = [], parts = [], roofs = [], trees = [], lamps = [];
   const addSolid = b => solids.add(b, b.x0, b.z0, b.x1, b.z1);
   const keep = new Grid(40); for (const b of reserved) keep.add(b, b.x0, b.z0, b.x1, b.z1);
@@ -154,7 +161,7 @@ export function buildCity(atlas, reserved = [], real = []) {
       const right = r() < 0.5 ? 1 : -1;
       part(right * b.w * 0.2, b.d / 2 + 0.35, b.w * 0.42, 0.9, hi + 3.3, b.y1 - 0.2, 'vic');      // bay window
       part(0, b.d / 2 + 0.2, b.w, 0.7, b.y1 - 0.5, b.y1 + 0.25, 'plain', trim);                    // cornice
-      part(-right * b.w * 0.24, b.d / 2 + 0.7, 1.5, 1.5, b.y0, hi + 0.9, 'plain', [0.62, 0.6, 0.56]); // stoop
+      for (let k = 0; k < 5; k++) part(-right * b.w * 0.24, b.d / 2 + 1.42 - k * 0.29, 1.4, 0.3, b.y0, hi + 0.18 * (k + 1), 'plain', [0.62, 0.6, 0.56]); // the stoop's steps
       if (r() < 0.6) roofs.push({ x: b.x, z: b.z, c, s, w: b.w, d: b.d, y0: b.y1, h: 2 + r() * 1.4, col: v(b.col.map(q => q * 0.45)), wall: b.col });
     } else if (style === 'stucco') {
       part(b.w * 0.16, b.d / 2 + 0.25, b.w * 0.5, 0.6, hi + 3, b.y1 - 0.8, 'stucco');
@@ -174,18 +181,43 @@ export function buildCity(atlas, reserved = [], real = []) {
   for (const e of atlas.edges) {
     if (e.crooked) for (let s = 0; s < e.len; s += 2.2) for (const side of [-1, 1]) {   // clipped hedges between the switchbacks
       const o = e.hw + 0.9, x = e.A.x + e.dx * s - e.dz * o * side, z = e.A.z + e.dz * s + e.dx * o * side;
-      if (!crossing(x, z, e)) trees.push({ x, z, y: atlas.terrain(x, z) - 0.75, kind: 0, s: 0.36, seed: r() });
+      if (!crossing(x, z, e)) trees.push({ x, z, y: atlas.terrain(x, z) - 0.75, kind: 2, s: 0.36, seed: r() });
     }
     if (e.deck || e.crooked) continue;
     const zone = atlas.zoneAt((e.A.x + e.B.x) / 2, (e.A.z + e.B.z) / 2);
     const density = e.trees === 'palm' ? 1 : { tower: 0.3, mid: 0.4, vic: 0.55, stucco: 0.28, ware: 0.15, shop: 0.4, none: 0.2 }[zone.style];
 const walk = 0.3 + e.sw * 0.17, run = (gap, start, f) => { for (let k = Math.max(0, Math.ceil((e.phase + e.trimA - start) / gap)); start + k * gap - e.phase < e.len - e.trimB; k++) { const s = start + k * gap - e.phase; if (s >= e.trimA) f(s, k); } };
     const at = (s, o) => [e.A.x + e.dx * s - e.dz * o, e.A.z + e.dz * s + e.dx * o];
-    run(15, 6, s => { for (const side of [-1, 1]) if (r() < density * (e.w ? 1 : 0.3)) { const [x, z] = at(s, (e.hw + walk) * side); if (atlas.shore(x, z) > 6 && !crossing(x, z, e)) tree(x, z, e.trees === 'palm' ? 1 : 0, (e.trees === 'palm' ? 1.1 : 0.6) + r() * 0.3); } });
+    // The palm boulevards are planted by hand; every other street tree comes from the inventory, or is guessed if there is none.
+    const palm = e.trees === 'palm';
+    if (palm || !inventory) run(15, 6, s => { for (const side of [-1, 1]) if (r() < density * (e.w ? 1 : 0.3)) { const [x, z] = at(s, (e.hw + walk) * side); if (atlas.shore(x, z) > 6 && !crossing(x, z, e)) tree(x, z, palm ? 10 : 0, (palm ? 1.3 : 0.7) + r() * 0.3); } });
     // Lamps every 30 m on alternate sides. The road shader paints their light with the same arithmetic.
     run(30, 3, (s, k) => { const side = k % 2 ? 1 : -1, [x, z] = at(s, (e.hw + walk) * side); if (atlas.shore(x, z) > 2 && !crossing(x, z, e)) lamps.push({ x, z, y: atlas.terrain(x, z), yaw: e.yaw - side * Math.PI / 2 }); });
   }
   function crossing(x, z, own) { return atlas.edgeGrid.near(x, z, 12, e => e !== own && !e.fwy && segPoint(x, z, e.A.x, e.A.z, e.B.x, e.B.z).d < e.hw + 0.3); }
+
+  if (inventory) streetTrees(inventory);
+  /** Real trees, moved to the kerb: the map is half size but its streets are full width. */
+  function streetTrees({ trees: list }) {
+    const taken = new Grid(16), p = [0, 0];
+    for (const t of trees) taken.add(t, t.x, t.z, t.x, t.z);
+    for (let i = 0, lat = 3760000; i < list.length; i += 4) {
+      lat += list[i]; p[0] = (lat - 3700000) / 10; p[1] = (list[i + 1] + 30000) / 10;     // ten-thousandths past 37 N, 122 W
+      let [x, z] = atlas.proj(p); const shape = list[i + 2], dbh = list[i + 3];
+      let best = null, bd = 26, along = 0, off = 0;
+      atlas.edgeGrid.near(x, z, 26, e => { if (e.deck || e.fwy || e.crooked) return; const q = segPoint(x, z, e.A.x, e.A.z, e.B.x, e.B.z); if (q.d < bd) { bd = q.d; best = e; along = q.t * e.len; off = (x - e.A.x) * -e.dz + (z - e.A.z) * e.dx; } });
+      if (best) {
+        const e = best, kerb = e.hw + 0.3 + e.sw * 0.17;
+        if (Math.abs(off) < kerb + 1.5) { const s = clamp(along, e.trimA, Math.max(e.trimA, e.len - e.trimB)), o = off < 0 ? -kerb : kerb; x = e.A.x + e.dx * s - e.dz * o; z = e.A.z + e.dz * s + e.dx * o; }
+        if (crossing(x, z, null)) continue;
+      }
+      if (atlas.shore(x, z) < 4 || taken.near(x, z, 4.5, q => Math.hypot(q.x - x, q.z - z) < 4.5)) continue;
+      if (solids.near(x, z, 1, b => !b.rail && within(b, x, z))) continue;
+      // Height is not in the inventory, so it is judged from the kind of tree and the thickness of its trunk.
+      const tall = 2.5 + (TREES[shape].tall - 2.5) * (1 - Math.exp(-dbh / 14));
+      tree(x, z, shape, tall / 6 * (0.9 + r() * 0.2)); taken.add(trees.at(-1), x, z, x, z);
+    }
+  }
 
   // Park trees on a jittered grid.
   for (const p of atlas.parks) if (p.trees) {
@@ -196,7 +228,7 @@ const walk = 0.3 + e.sw * 0.17, run = (gap, start, f) => { for (let k = Math.max
       if (!inside(p.poly, tx, tz) || atlas.shore(tx, tz) < 12) continue;
       if (atlas.edgeGrid.near(tx, tz, 16, e => segPoint(tx, tz, e.A.x, e.A.z, e.B.x, e.B.z).d < e.hw + 4)) continue;
       if (keep.near(tx, tz, 8, q => tx > q.x0 - 3 && tx < q.x1 + 3 && tz > q.z0 - 3 && tz < q.z1 + 3)) continue;
-      tree(tx, tz, r() < 0.45 ? 2 : 0, 0.9 + r() * 0.8);
+      tree(tx, tz, pick(PARK, r), 0.9 + r() * 0.8);
     }
   }
   for (const b of reserved) if (!b.soft) addSolid(b);
@@ -234,7 +266,7 @@ const walk = 0.3 + e.sw * 0.17, run = (gap, start, f) => { for (let k = Math.max
   }
   // Nobody plants a tree in front of a sign.
   const seen = new Grid(20); for (const q of [...stops, ...signals, ...oneways]) seen.add(q, q.x, q.z, q.x, q.z);
-  for (let i = trees.length; i--;) { const t = trees[i]; if (t.s > 0.5 && seen.near(t.x, t.z, 7, q => Math.hypot(q.x - t.x, q.z - t.z) < 7)) { trees[i] = trees.at(-1); trees.pop(); } }
+  for (let i = trees.length; i--;) { const t = trees[i]; if (t.s > 0.5 && seen.near(t.x, t.z, 4, q => Math.hypot(q.x - t.x, q.z - t.z) < 4)) { trees[i] = trees.at(-1); trees.pop(); } }
   for (const [type, list] of [['oneway', oneways], ['tree', trees], ['lamp', lamps], ['signal', signals], ['stop', stops]]) for (const t of list) { t.type = type; trunks.add(t, t.x, t.z, t.x, t.z); }
   return { buildings, shapes, parts, roofs, trees, lamps, signals, stops, oneways, pillars, solids, trunks };
 }

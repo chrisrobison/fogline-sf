@@ -24,7 +24,7 @@ const json = async f => { const r = await fetch(`data/${f}.json`); if (!r.ok) th
 async function boot() {
   const gl = createGL(canvas), [map, streets, places, missions, ...real] = await Promise.all(['city', 'streets', 'places', 'missions', 'buildings', 'buildings-osm'].map(json)); data = { places, missions };
   await breathe('Surveying the hills'); atlas = buildAtlas(map, streets); const marks = buildLandmarks(atlas);
-  await breathe('Building fifty thousand houses'); city = buildCity(atlas, marks.reserved, real);
+  await breathe('Building fifty thousand houses'); city = buildCity(atlas, marks.reserved, real, await json('trees'));
   await breathe('Rolling in the fog'); renderer = new Renderer(gl, atlas, city, marks); hud = new Hud(atlas); city.parts = city.roofs = city.shapes = null; newGame();
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); keep(); $('net').textContent = 'The graphics driver restarted. Reload the page to carry on from your last save.'; renderer = null; });
   requestAnimationFrame(frame); $('load').hidden = true; $('nav').hidden = false; $('go').focus();
@@ -72,7 +72,7 @@ function frame(now) {
   requestAnimationFrame(frame); if (!renderer) return; const real = (now - last) / 1000 || 0.016, dt = Math.min(0.05, real); last = now; input.poll(dt);
   if (playing && input.hit('map')) { hud.toggleMap(game); input.flush(); } if (playing && input.hit('pause')) { if (hud.open) hud.toggleMap(game, false); else pause(); input.flush(); }
   const run = playing && !hud.open; if (game.replica) step(Math.min(0.2, real)); else if (run) step(dt); draw(dt, now / 1000, run); audio.update(run ? game : null, dt, !run); if (run) hud.update(game, dt); else input.flush();
-  if (run && opts.gfx === 'auto') { slow += ((dt > 0.0215 ? 1 : dt < 0.0175 ? -0.35 : 0) - slow) * 0.02; if (slow > 0.5 && renderer.scale > 0.5) { renderer.scale -= 0.1; renderer.far = Math.max(800, renderer.far - 120); slow = 0; } else if (slow < -0.33 && renderer.scale < 1) { renderer.scale += 0.05; slow = 0; } }
+  if (run && opts.gfx === 'auto') { slow += ((dt > 0.0215 ? 1 : dt < 0.0175 ? -0.35 : 0) - slow) * 0.02; if (slow > 0.5 && renderer.scale > 0.5) { renderer.scale -= 0.1; renderer.ao = renderer.scale > 0.75; renderer.far = Math.max(800, renderer.far - 120); slow = 0; } else if (slow < -0.33 && renderer.scale < 1) { renderer.scale += 0.05; renderer.ao = renderer.scale > 0.75; slow = 0; } }
 }
 /** Conversation shot: the first angle with nothing in the way, then a slow drift. */
 function sceneCamera(p) {
@@ -99,7 +99,7 @@ async function board(id) {
   $('scores').replaceChildren(...(rows?.length ? rows.map(r => { const l = document.createElement('li'), t = document.createElement('span'); l.textContent = r.name; t.textContent = clock(r.ms / 1000); l.append(t); return l; }) : [note(rows ? 'No times yet. The board is yours to open.' : 'Shared times need the PHP server.')]), ...(mine ? [note(`Your best: ${clock(mine)}`)] : []));
 }
 const bind = (id, key, f) => { const e = $(id); e.value = opts[key]; e.addEventListener('input', () => { opts[key] = e.type === 'range' ? +e.value : e.value; try { localStorage.setItem(OPT, JSON.stringify(opts)); } catch { /* fine */ } f(opts[key]); }); f(opts[key]); };
-bind('o-vol', 'vol', v => audio.setVolume(v)); bind('o-mus', 'mus', v => { audio.music = v; }); bind('o-sens', 'sens', v => { input.sens = v; }); bind('o-gfx', 'gfx', v => { if (renderer) { renderer.scale = v === 'low' ? 0.6 : 1; renderer.far = v === 'low' ? 850 : 1500; } }); bind('o-name', 'name', () => {}); $('o-name').addEventListener('change', e => { if (e.target.value.trim()) store.rename(e.target.value).catch(() => {}); });
+bind('o-vol', 'vol', v => audio.setVolume(v)); bind('o-mus', 'mus', v => { audio.music = v; }); bind('o-sens', 'sens', v => { input.sens = v; }); bind('o-gfx', 'gfx', v => { if (renderer) { renderer.scale = v === 'low' ? 0.6 : 1; renderer.ao = v !== 'low'; renderer.far = v === 'low' ? 850 : 1500; } }); bind('o-name', 'name', () => {}); $('o-name').addEventListener('change', e => { if (e.target.value.trim()) store.rename(e.target.value).catch(() => {}); });
 $('say').addEventListener('click', () => input.press('action')); addEventListener('pointerdown', e => { if (game?.scene && e.pointerType === 'touch') input.press('action'); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && playing) pause(); });
-boot().then(() => { hud.onClose = () => hud.toggleMap(game, false); if (opts.gfx === 'low') { renderer.scale = 0.6; renderer.far = 850; } }).catch(e => { console.error(e); $('load').textContent = e.message; $('load').className = 'err'; });
+boot().then(() => { hud.onClose = () => hud.toggleMap(game, false); if (opts.gfx === 'low') { renderer.ao = false; renderer.scale = 0.6; renderer.far = 850; } }).catch(e => { console.error(e); $('load').textContent = e.message; $('load').className = 'err'; });
