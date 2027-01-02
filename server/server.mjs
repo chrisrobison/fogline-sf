@@ -18,7 +18,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url)), PUBLIC = join(ROOT, 
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.jpg': 'image/jpeg' };
 const env = process.env, read = f => JSON.parse(readFileSync(join(PUBLIC, 'data', `${f}.json`), 'utf8'));
 
-const atlas = buildAtlas(read('city'), read('streets')), city = buildCity(atlas, buildLandmarks(atlas).reserved, [read('buildings'), read('buildings-osm')], read('trees'));
+const atlas = buildAtlas(read('city'), read('streets')), city = buildCity(atlas, buildLandmarks(atlas).reserved, [read('buildings'), read('buildings-osm')], read('trees'), read('shops'), { muni: read('muni'), curb: read('curb') });
 const room = new Room({ world: { atlas, city, data: { places: read('places'), missions: read('missions') } }, file: env.FOGLINE_WORLD || join(ROOT, 'storage', 'world.json'), max: Number(env.FOGLINE_PLAYERS) || 8, pvp: env.FOGLINE_PVP !== '0', log: m => console.log(m) });
 
 const zipped = new Map();

@@ -24,7 +24,7 @@ const json = async f => { const r = await fetch(`data/${f}.json`); if (!r.ok) th
 async function boot() {
   const gl = createGL(canvas), [map, streets, places, missions, ...real] = await Promise.all(['city', 'streets', 'places', 'missions', 'buildings', 'buildings-osm'].map(json)); data = { places, missions };
   await breathe('Surveying the hills'); atlas = buildAtlas(map, streets); const marks = buildLandmarks(atlas);
-  await breathe('Building fifty thousand houses'); city = buildCity(atlas, marks.reserved, real, await json('trees'));
+  await breathe('Building fifty thousand houses'); city = buildCity(atlas, marks.reserved, real, await json('trees'), await json('shops'), { muni: await json('muni'), curb: await json('curb') });
   await breathe('Rolling in the fog'); renderer = new Renderer(gl, atlas, city, marks); hud = new Hud(atlas); city.parts = city.roofs = city.shapes = null; newGame();
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); pause(); keep(); $('net').textContent = 'The graphics driver restarted. Reload the page to carry on from your last save.'; renderer = null; });
   requestAnimationFrame(frame); $('load').hidden = true; $('nav').hidden = false; $('go').focus();

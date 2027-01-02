@@ -6,7 +6,9 @@ import { Board } from './missions.js';
 import { Props } from './props.js';
 import { Effects } from './fx.js';
 import { circleBox, collideVehicles, Vehicle } from './vehicle.js';
-import { clamp, lerp, dist, segPoint, damp } from './math.js';
+import { clamp, lerp, dist, segPoint, damp, mat, pose } from './math.js';
+import { lettering } from './shops.js';
+import { busLettering } from './muni.js';
 
 export const DAY_SECONDS = 24 * 60;       // one game day lasts 24 real minutes
 
@@ -141,6 +143,19 @@ export class Game {
     const f = this.focus, c = this.player.cam;
     const cam = this.sceneCam, clear = v => !(this.scene && cam && dist(v.x, v.z, cam.x, cam.z) < 4.5);
     for (const v of this.vehicles) if (dist(v.x, v.z, c.x, c.z) < 280 && clear(v)) v.draw(R, night); for (const p of this.people) if (dist(p.x, p.z, c.x, c.z) < 110) p.draw(R); for (const p of this.players) if (!p.car && dist(p.x, p.z, c.x, c.z) < 280) p.draw(R);
+    for (const v of this.vehicles) if (v.route && dist(v.x, v.z, c.x, c.z) < 90) busLettering(R, v, v.matrix());
+    // The route numbers on a stop's flag, for those close enough to read.
+    this.city.trunks.near(c.x, c.z, 35, p => {
+      if (p.type !== 'busstop' || p.down) return;
+      p.letters ||= p.routes.split(' ').slice(0, 6).flatMap((name, i, all) => { const row = i >> 1, right = all.length === 1 || (i === all.length - 1 && i % 2 === 0) ? 0 : (i % 2 ? 0.16 : -0.16);
+        return lettering(name, 0.7).flatMap(([ch, dx, , sx, sy]) => [1, -1].map(k => ({ mesh: 'glyph' + ch, m: pose(mat(), p.x - Math.cos(p.yaw) * (right + dx * 0.4) * k + Math.sin(p.yaw) * 0.04 * k, p.y + 2.8 - row * 0.15, p.z - Math.sin(p.yaw) * (right + dx * 0.4) * k - Math.cos(p.yaw) * 0.04 * k, p.yaw + (k < 0 ? Math.PI : 0), 0, 0, sx * 0.4, sy * 0.4, 1) }))); });
+      for (const l of p.letters) R.draw(l.mesh, l.m, 0.08, 0.08, 0.1, 0.8);
+    });
+    // Signs are lettered the first time they come into view.
+    this.city.signs.near(c.x, c.z, 75, s => {
+      s.letters ||= lettering(s.name, s.room).map(([ch, right, up, sx, sy]) => ({ mesh: 'glyph' + ch, m: pose(mat(), s.x - Math.cos(s.yaw) * right, s.y + up, s.z - Math.sin(s.yaw) * right, s.yaw, 0, 0, sx, sy, 1) }));
+      for (const l of s.letters) R.draw(l.mesh, l.m, 1, 0.97, 0.9, 0.8);
+    });
     this.props.draw(R); this.pop.drawSignals(R, f); this.missions.draw(R); this.fx.draw(R);
   }
   headlights(night) { const v = this.player.car; if (!v || v.dead || night < 0.25) return null; const s = Math.sin(v.yaw), q = Math.cos(v.yaw), p = v.pitch - 0.1, L = v.spec.len / 2; return { p: [v.x + s * L, v.y + 0.85, v.z - q * L], d: [s * Math.cos(p), Math.sin(p), -q * Math.cos(p)], on: 1 }; }
