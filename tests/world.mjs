@@ -8,7 +8,7 @@ import { drivePath } from '../public/js/routes.js';
 const read = f => JSON.parse(readFileSync(new URL(`../public/data/${f}.json`, import.meta.url)));
 let fails = 0; const ok = (what, pass, note = '') => { if (!pass) fails++; console.log(pass ? '  ok    ' : '  FAIL  ', what, note); };
 
-const real = [read('buildings'), read('buildings-osm')], atlas = buildAtlas(read('city'), read('streets')), live = atlas.nodes, seen = new Set(), todo = [live[0]];
+const real = [read('buildings'), read('buildings-osm')], atlas = buildAtlas(read('city'), read('streets'), read('grade')), live = atlas.nodes, seen = new Set(), todo = [live[0]];
 while (todo.length) { const n = todo.pop(); if (seen.has(n)) continue; seen.add(n); for (const e of n.edges) todo.push(other(e, n)); }
 ok('every street connects to every other', seen.size === live.length, `${seen.size}/${live.length} junctions`);
 const wet = atlas.edges.filter(e => !e.deck && [0.25, 0.5, 0.75].some(t => atlas.shore(e.A.x + (e.B.x - e.A.x) * t, e.A.z + (e.B.z - e.A.z) * t) < 8));

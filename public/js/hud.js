@@ -1,5 +1,6 @@
 // DOM heads-up display, minimap and full map.
 import { segPoint, clamp, dist } from './math.js';
+import { whereabouts } from './atlas.js';
 import { clock } from './missions.js';
 import { WEAPONS } from './player.js';
 
@@ -36,7 +37,7 @@ export class Hud {
     this.text('gun', p.car ? '' : WEAPONS[p.weapon].name + (p.weapon === 'fists' ? '' : ' ' + p.guns[p.weapon])); $('hp').style.setProperty('--v', p.hp + '%'); $('ar').style.setProperty('--v', p.armor + '%');
     if (this.txt.spd !== (p.car ? Math.round(p.car.speed * 2.237) : -1)) { this.txt.spd = p.car ? Math.round(p.car.speed * 2.237) : -1; $('speed').innerHTML = p.car ? `${this.txt.spd}<small>mph</small>` : ''; }
     $('timer').classList.toggle('low', this.down != null && this.down < 15 && !!g.missions.active?.step?.time); $('cross').classList.toggle('on', !p.car && !!p.aim);
-    if (this.t <= 0) { this.t = 0.3; const q = this.atlas.nearestEdge(f.x, f.z, 45, f.y); this.text('street', q ? q.e.name : this.atlas.parkAt(f.x, f.z)?.name || 'Off the map'); this.text('hood', this.atlas.zoneAt(f.x, f.z).name); this.text('limit', q && p.car ? String(q.e.limit) : ''); $('limit').hidden = !(q && p.car && !q.e.fwy); }
+    if (this.t <= 0) { this.t = 0.3; const q = this.atlas.nearestEdge(f.x, f.z, 45, f.y); this.text('street', q ? q.e.name : this.atlas.parkAt(f.x, f.z)?.name || 'Off the map'); this.text('between', q ? whereabouts(q) : ''); this.text('hood', this.atlas.zoneAt(f.x, f.z).name); this.text('limit', q && p.car ? String(q.e.limit) : ''); $('limit').hidden = !(q && p.car && !q.e.fwy); }
     const n = g.missions.near; if (this.txt.near !== n) { this.txt.near = n; const e = $('prompt'); e.replaceChildren(); if (n) { const k = document.createElement('kbd'); k.textContent = 'E'; e.append(k, n); } }
     this.drawMini(g);
   }

@@ -323,15 +323,16 @@ export const spriteVS = HEAD + `
 layout(location=0) in vec2 aP; layout(location=4) in vec4 iA; layout(location=5) in vec4 iC; layout(location=6) in vec2 iK; uniform vec4 uR,uU;
 out vec2 vU; flat out vec4 vC; flat out float vK; out vec3 vP;
 void main(){ vU=aP*2.; vC=iC; vK=iK.x; vec3 p=iA.xyz; float w=iA.w;
-  if(iK.x>1.5){ p+=vec3(aP.x*w,(aP.y+.5)*iK.y,0.)*vec3(uR.x,1.,0.)+vec3(0.,0.,aP.x*w*uR.z); } else if(iK.x<2.5) p+=(uR.xyz*aP.x+uU.xyz*aP.y)*w;
+  if(iK.x>1.5&&iK.x<2.5){ p+=vec3(aP.x*w,(aP.y+.5)*iK.y,0.)*vec3(uR.x,1.,0.)+vec3(0.,0.,aP.x*w*uR.z); } else if(iK.x<1.5) p+=(uR.xyz*aP.x+uU.xyz*aP.y)*w;
   else{ float c=cos(iC.r), s=sin(iC.r); p+=vec3(c*aP.x*w+s*aP.y*iC.g, sin(iC.b)*aP.y*iC.g, s*aP.x*w-c*aP.y*iC.g); }
   vP=p; gl_Position=VP*vec4(p,1.); if(iK.x>.5&&iK.x<1.5) gl_Position.z-=.0006*gl_Position.w; if(iK.x>2.5) gl_Position.z-=.0004*gl_Position.w; }`;
 export const spriteFS = HEAD + LIGHT + `
 in vec2 vU; flat in vec4 vC; flat in float vK; in vec3 vP; out vec4 o;
-// kind 0 smoke, 1 glow (additive), 2 beam (additive column), 3 the soft dark patch under something standing on the ground
+// kind 0 smoke, 1 glow (additive), 2 beam (additive column), 3 the soft dark patch under something standing on the ground, 4 skid mark
 void main(){ float r=length(vU), a;
   if(vK<.5){ a=smoothstep(1.,.2,r)*vC.a*(.6+.6*vnoise(vU*2.+vP.xz)); vec3 c=vC.rgb*(amb.rgb+sunCol.rgb*.4); c=air(c,vP); o=vec4(pow(c,vec3(.45))*a,a); }
   else if(vK<1.5){ a=pow(max(1.-r,0.),2.4)*vC.a; o=vec4(vC.rgb*a*exp(-length(vP-eye.xyz)*sunCol.w*.6),0.); }
+  else if(vK>3.5){ a=vC.a*smoothstep(1.,.5,abs(vU.x))*(.75+.25*vnoise(vP.xz*5.))*exp(-length(vP-eye.xyz)*.006); o=vec4(vec3(.012)*a,a); }
   else if(vK>2.5){ vec2 q=vU*vU; a=vC.a*smoothstep(1.,.25,sqrt(q.x*q.x+q.y*q.y))*exp(-length(vP-eye.xyz)*.006); o=vec4(0.,0.,0.,a); }
   else { a=(1.-abs(vU.x))*(.5-.5*vU.y)*vC.a; o=vec4(vC.rgb*a,0.); } }`;
 

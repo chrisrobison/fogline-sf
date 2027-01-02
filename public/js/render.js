@@ -9,6 +9,32 @@ const MODEL_LAYOUT = [[0, 3], [1, 3], [2, 4]], INST_LAYOUT = [[4, 4], [5, 4], [6
 
 const BLANK = new Float32Array(16);
 
+/** Where to cut a strip `len` long so that straight pieces stay within 8 cm of the heights at(s) gives, and under 9 m. */
+function breaks(len, at) {
+  const step = len / Math.max(1, Math.ceil(len / 1.5)), h = [], out = [];
+  for (let i = 0; i * step <= len + 1e-6; i++) h.push(at(i * step));
+  for (let from = 0, i = 2; i < h.length; i++) {
+    let bad = (i - from) * step > 9;
+    for (let k = from + 1; k < i && !bad; k++) bad = h[k].some((y, q) => Math.abs(y - (h[from][q] + (h[i][q] - h[from][q]) * (k - from) / (i - from))) > 0.08);
+    if (bad) out.push((from = i - 1) * step);
+  }
+  return out;
+}
+
+/**
+ * Level junctions put the surfaces of crossing roads at exactly the same height, where they flicker
+ * between each other (worst at night, when each has its own lamp light). Give every road a layer no
+ * other road at either of its ends has, wider roads above narrower, to be drawn that hair higher.
+ */
+function stack({ edges }) {
+  const layer = new Array(edges.length).fill(-1);
+  for (const e of [...edges].sort((a, b) => a.w - b.w || a.id - b.id)) {
+    const used = new Set([...e.A.edges, ...e.B.edges].map(f => layer[f.id]));
+    let k = 0; while (used.has(k)) k++; layer[e.id] = k;
+  }
+  return layer;
+}
+
 export class Renderer {
   constructor(gl, atlas, city, landmarks) {
     this.gl = gl; this.atlas = atlas; this.scale = 1; this.far = 1500; this.glowList = [...landmarks.glows];
@@ -164,22 +190,27 @@ export class Renderer {
     this.roadTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.roadTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, info.length / 4 / W, 0, gl.RGBA, gl.FLOAT, info); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);
     const nrm = (x, z) => { const u = a.terrain(x - 4, z) - a.terrain(x + 4, z), v = a.terrain(x, z - 4) - a.terrain(x, z + 4), l = Math.hypot(u, 8, v); return [u / l, 8 / l, v / l]; };
     const vert = (l, x, y, z, o, s, id, N, kind) => { l.f.push(x, y, z, o, s, id); l.b.push(N[0] * 127, N[1] * 127, N[2] * 127, kind); return l.n++; };
+    const layers = stack(a);
     for (const e of a.edges) {
-      const L = e.len, right = [-e.dz, e.dx], mA = e.mA || right, mB = e.mB || right, h = lerpY(e);
+      const L = e.len, lift = layers[e.id] * 0.004, right = [-e.dz, e.dx], mA = e.mA || right, mB = e.mB || right, h = lerpY(e);
       /** Point at t along the edge, o metres right, using the mitred ends. */
       const at = (t, o) => [lerp(e.A.x + mA[0] * o, e.B.x + mB[0] * o, t), lerp(e.A.z + mA[1] * o, e.B.z + mB[1] * o, t)];
+      // Cross-sections close enough together that the road never cuts through a crest or hangs over a dip.
+      const cuts = e.deck ? null : breaks(L, s => [-e.hw, 0, e.hw].map(o => { const p = at(s / L, o); return a.terrain(p[0], p[1]); }));
       const strip = (s0, s1, o0, o1, h0, h1, kind, N0) => {
         if (s1 - s0 < 0.05) return; const n = Math.max(1, Math.ceil((s1 - s0) / 9)); let prev = null, l = null;
-        for (let i = 0; i <= n; i++) {
-          const s = lerp(s0, s1, i / n), t = s / L, p = at(t, o0), q = at(t, o1); if (i === 0 || !l) l = put(e.A.x, e.A.z);
+        const ss = cuts ? [s0, ...cuts.filter(s => s > s0 + 0.2 && s < s1 - 0.2), s1] : Array.from({ length: n + 1 }, (_, i) => lerp(s0, s1, i / n));
+        for (let i = 0; i < ss.length; i++) {
+          const s = ss[i], t = s / L, p = at(t, o0), q = at(t, o1); if (i === 0 || !l) l = put(e.A.x, e.A.z);
           const y = (u, o) => (e.deck ? h(t) : a.terrain(u[0], u[1])), N = u => N0 || (e.deck ? [0, 1, 0] : nrm(u[0], u[1]));
-          const c = [vert(l, p[0], y(p) + h0, p[1], o0, s, e.id, N(p), kind), vert(l, q[0], y(q) + h1, q[1], o1, s, e.id, N(q), kind)];
+          const c = [vert(l, p[0], y(p) + h0 + lift, p[1], o0, s, e.id, N(p), kind), vert(l, q[0], y(q) + h1 + lift, q[1], o1, s, e.id, N(q), kind)];
           if (prev) l.i.push(prev[0], prev[1], c[0], c[0], prev[1], c[1]); prev = c;
         }
       };
-      const mouth = (n, t) => (e.crooked && n.edges.some(q => !q.crooked) ? Math.min(t, 7) : 0); strip(mouth(e.A, e.trimA), L - mouth(e.B, e.trimB), -e.hw, e.hw, 0, 0, 0);
+      const mouth = (n, t) => (e.crooked && n.edges.some(q => !q.crooked) ? Math.min(t, 7) : 0); for (const [o0, o1] of [[-e.hw, 0], [0, e.hw]]) strip(mouth(e.A, e.trimA), L - mouth(e.B, e.trimB), o0, o1, 0, 0, 0);
       const hw = e.hw, side = k => [right[0] * k, 0, right[1] * k];
-      if (e.sw && !e.fwy) { const s0 = e.trimA, s1 = L - e.trimB, w = hw + e.sw - (e.deck ? 1.2 : 0); strip(s0, s1, hw, w, 0.15, 0.15, 1); strip(s0, s1, -w, -hw, 0.15, 0.15, 1); strip(s0, s1, hw, hw, 0, 0.15, 2, side(-1)); strip(s0, s1, -hw, -hw, 0.15, 0, 2, side(1)); }
+      if (e.sw && !e.fwy) { const s0 = e.trimA, s1 = L - e.trimB, w = hw + e.sw - (e.deck ? 1.2 : 0); strip(s0, s1, hw, w, 0.15, 0.15, 1); strip(s0, s1, -w, -hw, 0.15, 0.15, 1); strip(s0, s1, hw, hw, 0, 0.15, 2, side(-1)); strip(s0, s1, -hw, -hw, 0.15, 0, 2, side(1));
+        if (!e.deck) { strip(s0, s1, w, w, 0.15, -0.5, 2, side(1)); strip(s0, s1, -w, -w, -0.5, 0.15, 2, side(-1)); } }     // the pavement's outer face
       if (e.fwy) { // slab and concrete barriers
         strip(0, L, hw + 0.9, -hw - 0.9, -1.1, -1.1, 3, [0, -1, 0]);
         for (const k of [-1, 1]) { const I = hw * k, O = (hw + 0.9) * k; k > 0 ? strip(0, L, O, O, 0, -1.1, 3, side(1)) : strip(0, L, O, O, -1.1, 0, 3, side(-1)); k > 0 ? strip(0, L, I, O, 0, 0, 3) : strip(0, L, O, I, 0, 0, 3); }
@@ -279,6 +310,10 @@ export class Renderer {
   contact(x, y, z, w, len, yaw, pitch = 0, a = 0.5) {
     const s = this.spr; if (s.n >= 4096) return; const o = s.n++ * 10, d = s.data;
     d[o] = x; d[o + 1] = y + 0.05; d[o + 2] = z; d[o + 3] = w; d[o + 4] = yaw; d[o + 5] = len; d[o + 6] = pitch; d[o + 7] = a; d[o + 8] = 3; d[o + 9] = 0;
+  }
+  /** A strip of rubber on the road: the same flat quad as contact(), but solid from end to end. */
+  mark(x, y, z, w, len, yaw, pitch, a) {
+    const s = this.spr; if (s.n >= 4096) return; this.contact(x, y, z, w, len, yaw, pitch, a); s.data[(s.n - 1) * 10 + 8] = 4;
   }
   /** Queue a billboard. kind: 0 smoke, 1 glow, 2 upright beam of height h. */
   sprite(kind, x, y, z, size, r, g, b, a, h = 0) {

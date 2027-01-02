@@ -10,7 +10,7 @@ export const SIDEWALK = 3, ALLEY_WALK = 1.6;
 const CELL = 10;                                                    // height grid resolution
 const DECK = 7.5;                                                   // freeway height above the streets it crosses
 
-export function buildAtlas(data, streets) {
+export function buildAtlas(data, streets, grading = null) {
   const kx = 88000 * data.scale / 10000, kz = 111000 * data.scale / 10000, [olat, olon] = data.origin;
   /** [lat, lon] in ten-thousandths of a degree -> [x, z] metres. */
   const proj = ([lat, lon]) => [(olon - lon) * kx, (olat - lat) * kz];
@@ -44,6 +44,7 @@ export function buildAtlas(data, streets) {
   atlas.parkAt = (x, z) => parks.find(p => x > p.x0 && x < p.x1 && z > p.z0 && z < p.z1 && inside(p.poly, x, z));
 
   Object.assign(atlas, buildGraph(roads, atlas));
+  if (grading) regrade(atlas, grading);
   raiseDecks(atlas); railDecks(atlas);
   // Van Ness has red bus lanes down its middle, from Lombard to Mission.
   const [, north] = proj([7995, 4245]), [, south] = proj([7752, 4193]); for (const e of atlas.edges) e.brt = e.name === 'Van Ness Ave' && e.A.z > north && e.A.z < south;
@@ -134,6 +135,13 @@ function miter(n) {
   const put = (g, s) => { const q = [m[0] * s, m[1] * s]; if (g.A === n) g.mA = q; else g.mB = q; }; put(e, a); put(f, b);
 }
 
+/** Apply data/grade.json: the cut and fill that levels streets from kerb to kerb (tools/build-grade.mjs). */
+function regrade(atlas, { nx, nz, unit, runs }) {
+  if (nx !== atlas.nx || nz !== atlas.nz) throw new Error('grade.json is for another map: run tools/build-grade.mjs');
+  for (let i = 0, q = 0; i < runs.length;) { q += runs[i++]; for (let n = runs[i++]; n > 0; n--) atlas.H[q++] += runs[i++] * unit; }
+  for (const n of atlas.nodes) if (!n.fixed) n.y = atlas.terrain(n.x, n.z);
+}
+
 /** Give freeways a smooth profile: clear of the streets below, down to street level where ramps land. */
 function raiseDecks(atlas) {
   const ns = atlas.nodes.filter(n => n.edges.some(e => e.fwy)), low = new Map();
@@ -180,6 +188,33 @@ function shoreField(polys, x0, z0, nx, nz) {
     d = Math.sqrt(d); f[j * nx + i] = land ? d : -d;
   }
   return f;
+}
+
+const shortName = n => (/^\d/.test(n) ? n : n.replace(/ (St|Ave|Blvd|Dr|Way|Rd|Ter|Pl|Ct|Ln)$/, ''));
+/** The first street that crosses this one beyond node n, coming along edge e: its name, or null at a dead end. */
+function crossingBeyond(e, n) {
+  const seen = new Set([e]);
+  for (let cur = e, i = 0; i < 40; i++) {
+    const cross = crossingAt(n, e.name); if (cross) return cross;
+    const dir = (f, from) => (f.A === from ? [f.dx, f.dz] : [-f.dx, -f.dz]), [ix, iz] = dir(cur, other(cur, n));
+    let next = null, best = -2;
+    for (const f of n.edges) if (f.name === e.name && !seen.has(f)) { const [x, z] = dir(f, n), k = x * ix + z * iz; if (k > best) best = k, next = f; }
+    if (!next) return null; seen.add(next); cur = next; n = other(next, n);
+  }
+  return null;
+}
+/** The widest other street meeting at node n. Alleys and freeways do not count. */
+function crossingAt(n, name) {
+  let best = null; for (const f of n.edges) if (f.name !== name && f.w > 0 && f.w < 3 && (!best || f.w > best.w)) best = f;
+  return best && best.name;
+}
+/** Where along its street a point from nearestEdge() is: "at Faxon", "between Capitol & Faxon" or "near Capitol". */
+export function whereabouts({ e, t }) {
+  if (e.fwy) return '';
+  const n = t < 0.5 ? e.A : e.B, here = Math.min(t, 1 - t) * e.len < 12 && crossingAt(n, e.name); if (here) return 'at ' + shortName(here);
+  const a = crossingBeyond(e, e.A), b = crossingBeyond(e, e.B);
+  if (a && b && a !== b) { const [x, y] = shortName(a) === shortName(b) ? [a, b] : [shortName(a), shortName(b)]; return `between ${x} & ${y}`; }
+  return a || b ? 'near ' + shortName(a || b) : '';
 }
 
 /** Point on an edge measured from node `from`, `s` metres along, offset `side` metres to the right. */

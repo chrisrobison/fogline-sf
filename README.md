@@ -166,6 +166,8 @@ A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wa
 
 ### Muni, the kerb and speed limits
 
+`node tools/build-grade.mjs` makes `grade.json`: the cut and fill that leaves every street level from kerb to kerb and climbing only along its length, with level junctions, so the blocks of a steep street step like San Francisco's. No street is graded much steeper than 32%. It takes a couple of minutes. Run it again if `streets.json` or the hills in `city.json` change, and restart the shared-city server, which builds the same ground.
+
 `node tools/build-muni.mjs` makes `muni.json` (bus routes and stops) and `curb.json` (parking meters, parklets, speed limits) from DataSF: [routes](https://data.sf.gov/d/9exe-acju), [stops](https://data.sf.gov/d/i28k-bkz6), [meters](https://data.sf.gov/d/8vzz-qzz9), [parklet permits](https://data.sf.gov/d/jczu-j2ku) and [speed limits](https://data.sf.gov/d/3t7b-gebn), all public domain (PDDL). Buses drive their own lines and wait at their stops; rail lines appear on stop flags but have no trains. Meters are thinned to suit the half-size city. Streets with no posted limit are 25 mph. Traffic keeps to the limit, and a patrol car that sees you 20 mph over it gives chase.
 
 ## License
