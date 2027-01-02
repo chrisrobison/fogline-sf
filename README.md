@@ -174,7 +174,7 @@ The code is released under the [MIT License](LICENSE). The map data comes from o
 
 | File in `public/data/` | Source | License |
 |---|---|---|
-| `muni.json`, `curb.json`, `shops.json` source data | City and County of San Francisco, via DataSF | Public domain (PDDL) |
+| `muni.json`, `curb.json` | City and County of San Francisco, via DataSF | Public domain (PDDL) |
 | `streets.json` | City and County of San Francisco, via DataSF | Public domain (PDDL) |
 | `buildings.json` | DataSF Building Footprints | Public domain (PDDL) |
 | `shops.json` | DataSF Registered Business Locations | Public domain (PDDL) |
