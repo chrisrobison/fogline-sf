@@ -6,6 +6,8 @@ const SKIN = [[0.94, 0.78, 0.66], [0.82, 0.62, 0.48], [0.64, 0.45, 0.33], [0.44,
 const HAIR = [[0.1, 0.08, 0.07], [0.25, 0.16, 0.1], [0.5, 0.36, 0.2], [0.7, 0.68, 0.66], [0.75, 0.3, 0.15], [0.3, 0.5, 0.6]];
 const TOPS = [[0.2, 0.25, 0.35], [0.75, 0.72, 0.68], [0.6, 0.2, 0.2], [0.25, 0.4, 0.3], [0.85, 0.6, 0.25], [0.35, 0.3, 0.45], [0.15, 0.15, 0.16], [0.9, 0.45, 0.35], [0.4, 0.6, 0.7]];
 const LEGS = [[0.17, 0.22, 0.34], [0.13, 0.13, 0.14], [0.5, 0.44, 0.34], [0.3, 0.3, 0.32], [0.25, 0.32, 0.45]];
+// Segment lengths: hip to knee, knee to ankle, shoulder to elbow, elbow to wrist.
+const THIGH = 0.43, SHIN = 0.39, UARM = 0.29, FARM = 0.26;
 
 let nextId = 1;
 
@@ -42,17 +44,32 @@ export class Person {
   }
 
   draw(R) {
-    const s = this.h, base = pose(this.m ||= mat(), this.x, this.y + (this.tilt < -0.3 ? 0.16 : 0), this.z, this.yaw, this.tilt), l = this.lm ||= mat(), w = clamp(this.speed / 5.5, 0, 1), sw = Math.sin(this.phase) * (0.35 + w * 0.6) * Math.min(1, this.speed), bob = Math.abs(Math.cos(this.phase)) * 0.05 * w, lean = w * 0.12;
+    const s = this.h, base = pose(this.m ||= mat(), this.x, this.y + (this.tilt < -0.3 ? 0.16 : 0), this.z, this.yaw, this.tilt), l = this.lm ||= mat(), w = clamp(this.speed / 5.5, 0, 1), go = Math.min(1, this.speed), sw = Math.sin(this.phase) * (0.35 + w * 0.6) * go, lean = w * 0.12;
+    const flail = this.down && this.air ? Math.sin(this.t * 14) * 0.9 : 0, jump = this.air && !this.down;
+    // A knee folds while its leg swings forward and stays nearly straight while it carries the weight.
+    const legs = [1, -1].map(k => { const hip = k * sw + k * flail + (jump ? 0.35 : 0), swing = Math.max(0, k * Math.cos(this.phase)) ** 1.5; return [hip, jump ? 0.9 : flail ? 0.7 + k * flail * 0.6 : go * (0.08 + (0.85 + w * 0.95) * swing)]; });
+    // Lower the hips so the longer-reaching foot stays on the ground; running adds a little spring.
+    const bob = this.air || this.down ? 0 : Math.max(...legs.map(([a, k]) => THIGH * Math.cos(a) + SHIN * Math.cos(a - k))) - THIGH - SHIN + Math.abs(Math.sin(this.phase)) * 0.06 * w * w;
     const part = (mesh, x, y, z, rx, sx, sy, sz, c, ry) => R.draw(mesh, limb(l, base, x * s, (y + bob) * s, z * s, rx, sx * s, sy * s, sz * s, ry), c[0], c[1], c[2]);
     if (!this.air && !this.down) R.contact(this.x, this.y, this.z, 0.95 * s, 0.85 * s, this.yaw, 0, 0.45);
-    const flail = this.down && this.air ? Math.sin(this.t * 14) * 0.9 : 0;
-    const leg = (x, rx) => { part('limb', x, 0.9, 0, rx, 0.17, 0.89, 0.19, this.legs); part('shoe', x, 0.9, 0, rx, 0.17, 0.89, 0.19, this.legs); };
-    leg(-0.1, sw + flail); leg(0.1, -sw - flail);
+    // A limb is two segments: the lower one starts where the upper one ends. Positive angles swing forward.
+    const chain = (x, y, a, b, l1, l2, upper, lower, end, c1, c2, c3, w1, w2, d1, d2, ew, ed, ea) => {
+      const y1 = y - l1 * Math.cos(a), z1 = -l1 * Math.sin(a);
+      part(upper, x, y, 0, a, w1, l1, d1, c1); part(lower, x, y1, z1, b, w2, l2, d2, c2); part(end, x, y1 - l2 * Math.cos(b), z1 - l2 * Math.sin(b), ea, ew, 1, ed, c3);
+    };
+    legs.forEach(([a, k], n) => chain(n ? 0.1 : -0.1, 0.9, a, a - k, THIGH, SHIN, 'thigh', 'shin', 'shoe', this.legs, this.legs, this.legs, 0.17, 0.15, 0.19, 0.17, 0.17, 0.19, (a - k) * 0.35));
     part('torso', 0, 0.83, 0, -lean, 0.42, 0.66, 0.25, this.top); part('limb', 0, 1.56, -lean * 0.55, 0, 0.11, 0.13, 0.12, this.skin); part('head', 0, 1.5, -lean * 0.6, 0, 0.22, 0.27, 0.24, this.skin);
     if (this.hat) part('head', 0, 1.67, 0.005 - lean * 0.6, 0, 0.27, 0.13, 0.31, this.hat); else { part('head', 0, 1.64, 0.022 - lean * 0.6, 0, 0.245, 0.135, 0.255, this.hair); part('head', 0, 1.52, 0.055 - lean * 0.6, 0, 0.225, 0.2, 0.17, this.hair); }
-    const sleeve = this.sleeve ||= this.top.map(c => c * 0.82), hands = this.state === 'flee' ? 2.4 : 0, p = this.punch > 0 ? 1.5 * Math.sin(this.punch / 0.3 * Math.PI) : 0;
-    const arm = (x, rx) => { part('limb', x, 1.42, 0, rx, 0.12, 0.58, 0.13, sleeve); part('hand', x, 1.42, 0, rx, 0.12, 0.58, 0.13, this.skin); };
-    arm(-0.255, hands ? hands + sw * 0.4 : -sw * 0.8 - flail); arm(0.255, this.aim ? Math.PI / 2 : p || (hands ? hands - sw * 0.4 : sw * 0.8 + flail));
-    if (this.aim) { limb(l, base, 0.265 * s, 1.45 * s, -0.66 * s, 0, 1.3, 1.3, 1.3); R.draw('gun', l); }
+    const sleeve = this.sleeve ||= this.top.map(c => c * 0.82), hands = this.state === 'flee' ? 2.4 : 0, punch = this.punch > 0 ? Math.sin(this.punch / 0.3 * Math.PI) : -1;
+    const arm = (x, a, bend) => chain(x, 1.42, a, a + bend, UARM, FARM, 'uarm', 'farm', 'hand', sleeve, sleeve, this.skin, 0.12, 0.105, 0.13, 0.115, 0.12, 0.13, a + bend);
+    // Elbows hang almost straight at rest, fold further the faster someone runs, and open out to punch.
+    for (const k of [-1, 1]) {
+      const fwd = k * sw * 0.8 + k * flail, bend = 0.15 + go * (0.15 + w * 1.25 + 0.35 * Math.max(0, fwd));
+      if (k > 0 && this.aim) arm(0.255, Math.PI / 2, 0);
+      else if (k > 0 && punch >= 0) arm(0.255, punch * 1.5, 1.8 * (1 - punch));
+      else if (hands) arm(k * 0.255, hands - k * sw * 0.4, 0.55);
+      else arm(k * 0.255, fwd, flail ? 0.7 + k * flail * 0.5 : bend);
+    }
+    if (this.aim) { limb(l, base, 0.265 * s, (1.45 + bob) * s, -0.66 * s, 0, 1.3, 1.3, 1.3); R.draw('gun', l); }
   }
 }

@@ -199,10 +199,16 @@ export function buildMeshes() {
   const m = {}, B = f => { const b = new Builder(); f(b); return b.done(); };
   for (const [k, s] of Object.entries(CARS)) m[k] = s.build(s);
   m.wheel = B(b => b.wheel());
-  // People: every part fits a unit box, so people.js can size them. limb, shoe and hand hang from the same joint.
-  m.limb = B(b => b.round([[-0.98, 0], [-0.95, 0.28], [-0.75, 0.34], [-0.52, 0.4], [-0.47, 0.37], [-0.2, 0.47], [-0.05, 0.5], [0.02, 0.38], [0.04, 0]], 8, C.white, MAT.tint));
-  m.shoe = B(b => b.round([[-1.01, 0], [-1, 0.5, 0.75], [-0.95, 0.52, 0.78], [-0.91, 0.36, 0.5], [-0.89, 0]], 10, C.dark, 0, 0, -0.22));
-  m.hand = B(b => b.round([[-1.14, 0], [-1.11, 0.24, 0.34], [-1.02, 0.34, 0.44], [-0.95, 0.25, 0.3], [-0.92, 0]], 8, C.white, MAT.tint));
+  // People: every part fits a unit box, so people.js can size them. Each limb segment hangs from its own joint, with rounded ends that overlap at knees and elbows.
+  const seg = rings => B(b => b.round(rings, 8, C.white, MAT.tint));
+  m.limb = seg([[-0.98, 0], [-0.95, 0.28], [-0.75, 0.34], [-0.52, 0.4], [-0.47, 0.37], [-0.2, 0.47], [-0.05, 0.5], [0.02, 0.38], [0.04, 0]]);
+  m.thigh = seg([[-1.08, 0], [-1.04, 0.26], [-0.9, 0.36], [-0.5, 0.43], [-0.15, 0.5], [0.02, 0.4], [0.06, 0]]);
+  m.shin = seg([[-1, 0], [-0.97, 0.3], [-0.75, 0.36], [-0.35, 0.49], [-0.1, 0.45], [0.02, 0.38], [0.09, 0]]);
+  m.uarm = seg([[-1.09, 0], [-1.04, 0.28], [-0.9, 0.37], [-0.45, 0.44], [-0.08, 0.5], [0.04, 0.38], [0.08, 0]]);
+  m.farm = seg([[-1.02, 0], [-0.98, 0.28], [-0.7, 0.34], [-0.25, 0.45], [0, 0.42], [0.09, 0.25], [0.11, 0]]);
+  // Shoe hangs from the ankle and hand from the wrist, both in metres of height.
+  m.shoe = B(b => b.round([[-0.08, 0], [-0.07, 0.5, 0.75], [-0.026, 0.52, 0.78], [0.01, 0.36, 0.5], [0.028, 0]], 10, C.dark, 0, 0, -0.22));
+  m.hand = seg([[-0.121, 0], [-0.104, 0.24, 0.34], [-0.052, 0.34, 0.44], [-0.011, 0.25, 0.3], [0.006, 0]]);
   m.torso = B(b => b.round([[0, 0], [0.03, 0.4, 0.46], [0.22, 0.38, 0.42], [0.45, 0.43, 0.47], [0.68, 0.53, 0.52], [0.85, 0.56, 0.46], [0.94, 0.46, 0.36], [0.99, 0.2, 0.24], [1.01, 0]], 12, C.white, MAT.tint));
   m.head = B(b => b.round([[0, 0], [0.06, 0.26, 0.28], [0.2, 0.42, 0.44], [0.42, 0.5, 0.5], [0.64, 0.49, 0.5], [0.8, 0.38, 0.4], [0.89, 0.2, 0.22], [0.92, 0]], 12, C.white, MAT.tint));
   // Unit primitives for landmarks: footprint 1x1 (or diameter 1), height 0..1.
