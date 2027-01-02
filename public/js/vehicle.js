@@ -86,7 +86,11 @@ export class Vehicle {
     R.draw(this.kind, m, this.color[0] * dk, this.color[1] * dk, this.color[2] * dk, 0, on, this.brake, this.siren ? 1 : 0, this.damage);
     R.contact(this.x, this.y, this.z, s.wid * 1.35, s.len * 1.12, this.yaw, this.pitch, 0.6);
     const w = this.wm ||= mat(); for (const [x, y, z, front] of s.wheels) R.draw('wheel', limb(w, m, x, y, z, -this.wheel, 0.24, s.wr, s.wr, front ? this.steer * 0.45 : 0));
-    if (on) { const f = Math.sin(this.yaw), c = Math.cos(this.yaw), L = s.len / 2; for (const k of [-1, 1]) { const o = k * s.wid * 0.3; R.sprite(1, this.x + f * (L + 0.1) + c * o, this.y + 0.75, this.z - c * (L + 0.1) + f * o, 1.5, 1, 0.92, 0.72, 0.8); R.sprite(1, this.x - f * (L + 0.1) + c * o, this.y + 0.85, this.z + c * (L + 0.1) + f * o, this.brake ? 1.3 : 0.7, 1, 0.08, 0.04, 0.8); } }
+    if (on) { // through the body matrix, so the glows pitch and roll with the lamps
+      const glow = (x, y, z, size, r, g, b) => R.sprite(1, m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14], size, r, g, b, 0.8);
+      for (const p of s.head) glow(...p, 1.5, 1, 0.92, 0.72);
+      for (const p of s.tail) glow(...p, this.brake ? 1.3 : 0.7, 1, 0.08, 0.04);
+    }
   }
 }
 
