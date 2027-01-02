@@ -3,6 +3,7 @@ import { Grid, rng, segPoint, clamp, pick, inPoly, mat, pose } from './math.js';
 import { SHOPS } from './shops.js';
 import { inside, along, legal, other } from './atlas.js';
 import { TREES } from './trees.js';
+import { applyLimits, buildTransit } from './muni.js';
 
 const hex = h => [(h >> 16 & 255) / 255, (h >> 8 & 255) / 255, (h & 255) / 255];
 const PALETTE = {
@@ -67,7 +68,8 @@ const FITS = [[1, 1], [0.72, 1], [0.52, 1], [0.6, 0.62], [0.42, 0.8]];
  * @param inventory data/trees.json: the city's street trees
  * @param shops data/shops.json: where the city's walk-in businesses trade
  */
-export function buildCity(atlas, reserved = [], real = [], inventory = null, shops = null) {
+export function buildCity(atlas, reserved = [], real = [], inventory = null, shops = null, { muni = null, curb = null } = {}) {
+  applyLimits(atlas, curb);
   const r = rng(415), solids = new Grid(40), buildings = [], parts = [], roofs = [], trees = [], lamps = [];
   const addSolid = b => solids.add(b, b.x0, b.z0, b.x1, b.z1);
   const keep = new Grid(40); for (const b of reserved) keep.add(b, b.x0, b.z0, b.x1, b.z1);
@@ -299,9 +301,41 @@ const walk = 0.3 + e.sw * 0.17, run = (gap, start, f) => { for (let k = Math.max
     along(e, n, (e.A === n ? e.trimA : e.trimB) + (leaves ? 0.9 : 3.6), (e.hw + 0.3 + e.sw * 0.17) * (leaves ? -1 : 1), at); if (atlas.shore(at.x, at.z) < 1) continue;
     const k = leaves ? 1 : -1; oneways.push({ x: at.x, z: at.z, y: atlas.terrain(at.x, at.z), yaw: Math.atan2(at.dx * k, -at.dz * k) - Math.PI / 2, e });
   }
+  // Muni's stops and their shelters, then what else lines the kerb.
+  const busStops = [], shelters = [], parklets = [], meters = [], limitSigns = [];
+  const inRoad = (x, z) => atlas.edgeGrid.near(x, z, 14, e => !e.deck && segPoint(x, z, e.A.x, e.A.z, e.B.x, e.B.z).d < e.hw);
+  for (const [X, Z, Y, shelter, routes] of muni?.stops || []) {
+    const x = X / 10, z = Z / 10, yaw = Y / 100, c = Math.cos(yaw), s = Math.sin(yaw);
+    busStops.push({ x, z, y: atlas.terrain(x, z), yaw, routes });
+    if (!shelter) continue;
+    // Behind the flag and back along the pavement, if nothing is there already.
+    const sx = x - c * 2.4 - s * 0.9, sz = z - s * 2.4 + c * 0.9, b = box(sx, sz, yaw, 3.2, 1.2, 0, 1);
+    if (!inRoad(sx, sz) && !solids.near(sx, sz, 4, q => (q.poly ? touches(b, q, 0) : overlap(b, q, 0)))) shelters.push({ x: sx, z: sz, y: atlas.terrain(sx, sz), yaw });
+  }
+  for (const [X, Z, Y] of curb?.parklets || []) {
+    const x = X / 10, z = Z / 10, y = atlas.terrain(x, z), p = box(x, z, Y / 100, 5, 1.9, y - 1, y + 0.9);
+    // It leans with the hill it is built on.
+    p.y = y; p.tilt = Math.atan2(atlas.terrain(x + p.c * 2.5, z + p.s * 2.5) - atlas.terrain(x - p.c * 2.5, z - p.s * 2.5), 5); addSolid(p); parklets.push(p);
+  }
+  const furniture = new Grid(20); for (const q of [...stops, ...signals, ...oneways, ...lamps, ...shelters]) furniture.add(q, q.x, q.z, q.x, q.z);
+  for (const t of trees) furniture.add(t, t.x, t.z, t.x, t.z);
+  for (const [X, Z, Y, cap] of curb?.meters || []) {
+    const x = X / 10, z = Z / 10;
+    if (furniture.near(x, z, 2, q => Math.hypot(q.x - x, q.z - z) < 0.9) || parklets.some(p => Math.abs(p.x - x) < 4 && Math.abs(p.z - z) < 4)) continue;
+    meters.push({ x, z, y: atlas.terrain(x, z), yaw: Y / 100, cap });
+  }
+  // A speed limit is posted where it changes: on the right, just past the junction.
+  const straightest = (n, e) => { let best = null, b = 0.5; for (const q of n.edges) { if (q === e || q.deck || q.fwy || !q.w) continue; const k = -(q.dx * (q.A === n ? 1 : -1) * e.dx * (e.A === n ? 1 : -1) + q.dz * (q.A === n ? 1 : -1) * e.dz * (e.A === n ? 1 : -1)); if (k > b) b = k, best = q; } return best; };
+  const posted = new Grid(30);
+  for (const e of atlas.edges) if (!e.deck && !e.fwy && e.w && e.sw) for (const n of [e.A, e.B]) {
+    const prev = straightest(n, e); if (!legal(e, n) || !prev || prev.limit === e.limit) continue;
+    along(e, n, Math.min(e.len * 0.6, (e.A === n ? e.trimA : e.trimB) + 3), e.hw + 0.45, at);
+    if (atlas.shore(at.x, at.z) < 1 || inRoad(at.x, at.z) || posted.near(at.x, at.z, 12, q => q.mph === e.limit && Math.hypot(q.x - at.x, q.z - at.z) < 12)) continue;
+    const sign = { x: at.x, z: at.z, y: atlas.terrain(at.x, at.z), yaw: Math.atan2(-at.dx, at.dz), mph: e.limit }; posted.add(sign, at.x, at.z, at.x, at.z); limitSigns.push(sign);
+  }
   // Nobody plants a tree in front of a sign.
-  const seen = new Grid(20); for (const q of [...stops, ...signals, ...oneways]) seen.add(q, q.x, q.z, q.x, q.z);
+  const seen = new Grid(20); for (const q of [...stops, ...signals, ...oneways, ...busStops, ...shelters, ...limitSigns]) seen.add(q, q.x, q.z, q.x, q.z);
   for (let i = trees.length; i--;) { const t = trees[i]; if (t.s > 0.5 && seen.near(t.x, t.z, 4, q => Math.hypot(q.x - t.x, q.z - t.z) < 4)) { trees[i] = trees.at(-1); trees.pop(); } }
-  for (const [type, list] of [['oneway', oneways], ['tree', trees], ['lamp', lamps], ['signal', signals], ['stop', stops]]) for (const t of list) { t.type = type; trunks.add(t, t.x, t.z, t.x, t.z); }
-  return { signs, buildings, shapes, parts, roofs, trees, lamps, signals, stops, oneways, pillars, solids, trunks };
+  for (const [type, list] of [['oneway', oneways], ['tree', trees], ['lamp', lamps], ['signal', signals], ['stop', stops], ['busstop', busStops], ['shelter', shelters], ['meter', meters], ['limit', limitSigns]]) for (const t of list) { t.type = type; trunks.add(t, t.x, t.z, t.x, t.z); }
+  return { signs, busStops, shelters, meters, parklets, limitSigns, transit: buildTransit(muni), buildings, shapes, parts, roofs, trees, lamps, signals, stops, oneways, pillars, solids, trunks };
 }

@@ -164,12 +164,17 @@ A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wa
 
 `shops.json` is made from DataSF's [Registered Business Locations](https://data.sf.gov/d/g8m3-pdis) (public domain, PDDL) by `node tools/build-shops.mjs`, which downloads the register itself. Each walk-in business's position, kind of trade and trading name are kept, and the name goes on the sign over its door; a shopfront with no business left to name says what it sells. A business needs only one neighbour where the city's [zoning map](https://data.sf.gov/d/3i4a-hu95) (PDDL) marks a commercial district, and four elsewhere, so that home registrations do not turn houses into shops. The kinds are listed in `public/js/shops.js`.
 
+### Muni, the kerb and speed limits
+
+`node tools/build-muni.mjs` makes `muni.json` (bus routes and stops) and `curb.json` (parking meters, parklets, speed limits) from DataSF: [routes](https://data.sf.gov/d/9exe-acju), [stops](https://data.sf.gov/d/i28k-bkz6), [meters](https://data.sf.gov/d/8vzz-qzz9), [parklet permits](https://data.sf.gov/d/jczu-j2ku) and [speed limits](https://data.sf.gov/d/3t7b-gebn), all public domain (PDDL). Buses drive their own lines and wait at their stops; rail lines appear on stop flags but have no trains. Meters are thinned to suit the half-size city. Streets with no posted limit are 25 mph. Traffic keeps to the limit, and a patrol car that sees you 20 mph over it gives chase.
+
 ## License
 
 The code is released under the [MIT License](LICENSE). The map data comes from other sources and keeps its own terms; the MIT license does not cover it.
 
 | File in `public/data/` | Source | License |
 |---|---|---|
+| `muni.json`, `curb.json`, `shops.json` source data | City and County of San Francisco, via DataSF | Public domain (PDDL) |
 | `streets.json` | City and County of San Francisco, via DataSF | Public domain (PDDL) |
 | `buildings.json` | DataSF Building Footprints | Public domain (PDDL) |
 | `shops.json` | DataSF Registered Business Locations | Public domain (PDDL) |

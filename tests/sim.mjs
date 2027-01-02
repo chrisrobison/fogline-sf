@@ -2,6 +2,7 @@
 import { loadWorld, pad, recorder } from './headless.mjs';
 import { Game } from '../public/js/game.js';
 import { Vehicle } from '../public/js/vehicle.js';
+import { pointAt } from '../public/js/muni.js';
 
 let fails = 0; const ok = (what, pass, note = '') => { if (!pass) fails++; console.log(pass ? '  ok    ' : '  FAIL  ', what, note); };
 const world = loadWorld();
@@ -24,6 +25,24 @@ const talk = (game, p) => { for (let i = 0; i < 20 && p.scene; i++) p.missions.a
   putAt(game, p, game.missions.targets[0]); run(game, 0.2); ok('mission passes and pays', game.missions.done.has('starter') && game.cash >= 620, `$${game.cash}`);
   game.police.set(2.2); run(game, 6); ok('police turn out', game.vehicles.some(v => v.ai?.type === 'cop'));
   game.hurtPlayer(p, 999); ok('can be flattened', p.state === 'dead'); run(game, 5); ok('and patched up', p.hp === 100 && !game.police.stars && !game.vehicles.some(v => v.ai?.type === 'cop'));
+}
+
+// --- Muni and the speed limits ----------------------------------------------------------------
+{
+  const local = recorder(), game = new Game({ ...world, ...local }), p = game.player, c = world.city;
+  ok('the kerbs are furnished', c.busStops.length > 2000 && c.meters.length > 8000 && c.shelters.length > 400 && c.parklets.length > 10, `${c.busStops.length} stops, ${c.meters.length} meters`);
+  ok('posted limits reach the streets', world.atlas.edges.some(e => e.limit === 35) && world.atlas.edges.some(e => e.limit === 20));
+  // Stand on a busy line and watch the buses for three minutes.
+  const route = c.transit.routes.find(r => r.name === '38'), at = pointAt(route, route.len / 2), q = world.atlas.nearestEdge(at.x, at.z, 20);
+  Object.assign(p, { x: q.x, y: world.atlas.terrain(q.x, q.z), z: q.z }); p.safe = 1e9;
+  const seen = new Set(), pulled = new Set(); let moved = 0;
+  for (let i = 0; i < 360; i++) { run(game, 0.5); for (const v of game.vehicles) if (v.route) { seen.add(v.id); if (v.ai?.dwell > 1) pulled.add(v.id + ':' + v.ai.halt); if (v.speed > 4) moved++; } }
+  ok('buses run their routes', seen.size >= 2 && moved > 50, `${seen.size} buses`);
+  ok('and pull in at stops', pulled.size >= 3, `${pulled.size} stops made`);
+  const car = new Vehicle('sports', p.x + 3, p.y, p.z, 0), cruiser = new Vehicle('police', p.x + 20, p.y, p.z, 0);
+  cruiser.ai = { type: 'traffic', e: q.e, from: q.e.A }; game.vehicles.push(car, cruiser); p.car = car; car.driver = p; car.vx = q.e.dx * 30; car.vz = q.e.dz * 30;
+  game.police.clear(); game.police.radar(car, car);
+  ok('a patrol car clocks a speeder', game.police.stars === 1 && cruiser.ai.type === 'cop');
 }
 
 // --- two of them, the way the server builds it ----------------------------------------------

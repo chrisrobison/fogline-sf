@@ -61,7 +61,7 @@ export class Replica extends Game {
     for (const k of m.gone) (k[0] === 'v' ? this.cars : this.folk).delete(+k.slice(1));
     for (const row of m.v) {
       const u = unpackVehicle(row); let e = this.cars.get(u.id);
-      if (!e) { const v = new Vehicle(u.kind, u.x, u.y, u.z, u.yaw, u.color); v.id = u.id; v.pitch = u.pitch; v.roll = u.roll; this.cars.set(u.id, e = { v, buf: [] }); }
+      if (!e) { const v = new Vehicle(u.kind, u.x, u.y, u.z, u.yaw, u.color); v.id = u.id; v.route = u.route; v.pitch = u.pitch; v.roll = u.roll; this.cars.set(u.id, e = { v, buf: [] }); }
       sample(e.buf, t, u);
     }
     for (const row of m.p) {

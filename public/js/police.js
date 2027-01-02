@@ -32,9 +32,19 @@ export class Police {
       else if (near) this.cool = 0; else { this.cool += dt; if (this.cool > 9 + stars * 4) { pl.hud.toast('You lost them'); this.clear(); } }
       this.tick -= dt; if (stars > 0 && this.tick <= 0) { this.tick = 1.4; if (cops.length < [0, 2, 3, 4, 5, 6][stars]) this.spawnCar(f, stars); }
     }
+    if (this.heat === 0 && pl.car && !pl.missions.active) this.radar(f, pl.car);
     for (const v of cops) this.pursue(v, dt, f, stars);
     let grab = false; for (const p of g.people) if (p.role === 'cop' && p.of === this) grab = this.officer(p, dt, f, stars) || grab;
     if (grab && !pl.down) { this.arrest += dt; if (this.arrest > 1.3) { this.arrest = 0; g.busted(pl); } } else this.arrest = Math.max(0, this.arrest - dt * 2);
+  }
+
+  /** A patrol car that sees you well over the limit pulls out after you. */
+  radar(f, car) {
+    const mph = car.speed * 2.237; if (mph < 35) return;
+    const q = this.g.atlas.nearestEdge(car.x, car.z, 20, car.y); if (!q || q.e.fwy || mph < q.e.limit + 20) return;
+    const v = this.g.vehicles.find(v => v.kind === 'police' && v !== car && v.ai?.type === 'traffic' && !v.dead && dist(v.x, v.z, car.x, car.z) < 40); if (!v) return;
+    v.ai = { type: 'cop', of: this, path: [], think: 0, stuck: 0, back: 0, crew: 1 }; v.siren = true;
+    this.crime(1, car.x, car.z, true); this.p.hud.toast(`Clocked at ${Math.round(mph)} in a ${q.e.limit} zone`);
   }
 
   spawnCar(f, stars) {

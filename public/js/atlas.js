@@ -45,6 +45,8 @@ export function buildAtlas(data, streets) {
 
   Object.assign(atlas, buildGraph(roads, atlas));
   raiseDecks(atlas); railDecks(atlas);
+  // Van Ness has red bus lanes down its middle, from Lombard to Mission.
+  const [, north] = proj([7995, 4245]), [, south] = proj([7752, 4193]); for (const e of atlas.edges) e.brt = e.name === 'Van Ness Ave' && e.A.z > north && e.A.z < south;
 
   const deckY = (e, t) => e.A.y + (e.B.y - e.A.y) * t;
   /** Ground height for something at height y: a bridge or freeway deck if you are on it, else terrain. */
