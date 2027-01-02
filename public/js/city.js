@@ -79,28 +79,31 @@ export function buildCity(atlas, reserved = [], real = [], inventory = null, sho
   };
 
   const trade = new Grid(20), signs = new Grid(40);
-  for (const [x, z, kind] of shops?.rows || []) { const q = { x: x / 10, z: z / 10, kind }; trade.add(q, q.x, q.z, q.x, q.z); }
+  for (const [x, z, kind, name] of shops?.rows || []) { const q = { x: x / 10, z: z / 10, kind, name }; trade.add(q, q.x, q.z, q.x, q.z); }
   /** The businesses that trade along a wall centred on (x, z), w wide and facing heading yaw, left to right along it. */
   const tenants = (x, z, yaw, w) => {
     const c = Math.cos(yaw), s = Math.sin(yaw), found = [];
-    trade.near(x, z, w / 2 + 8, q => { const dx = q.x - x, dz = q.z - z, u = dx * c + dz * s, out = dx * s - dz * c; if (Math.abs(u) < w / 2 + 1.5 && out > -4 && out < 6) found.push({ u, kind: q.kind }); });
+    trade.near(x, z, w / 2 + 8, q => { const dx = q.x - x, dz = q.z - z, u = dx * c + dz * s, out = dx * s - dz * c; if (Math.abs(u) < w / 2 + 1.5 && out > -4 && out < 6) found.push({ u, kind: q.kind, q }); });
     return found.sort((a, b) => a.u - b.u);
   };
   /** Split a ground floor into shop units, each with its window, sign and perhaps an awning. */
   function storefronts(x, z, yaw, w, base, low, found, seed, wall) {
-    const c = Math.cos(yaw), s = Math.sin(yaw), n = clamp(Math.round(w / 4.5), 1, 6), unit = w / n;
+    // A business is named over one shopfront only, so a wall with few businesses still to name has fewer, wider units.
+    const free = found.filter(f => !f.q.named), list = free.length ? free : found;
+    const c = Math.cos(yaw), s = Math.sin(yaw), even = clamp(Math.round(w / 4.5), 1, 6), n = free.length ? Math.max(1, Math.min(free.length, Math.max(even, Math.floor(w / 3.2)), 9)) : even, unit = w / n;
     const at = (u, out) => [x + c * u + s * out, z + s * u - c * out];
     const slab = (u, out, width, depth, y0, y1, style, col, sd, ground) => { const [px, pz] = at(u, out); parts.push({ x: px, z: pz, yaw, c, s, w: width, d: depth, y0, y1, style, col, seed: sd, base: ground }); };
     for (let i = 0; i < n; i++) {
-      const u = (i + 0.5) * unit - w / 2, kind = found[Math.floor((i + 0.5) / n * found.length)].kind, k = SHOPS[kind], sd = (seed * 7.31 + i * 0.37) % 1;
+      const u = (i + 0.5) * unit - w / 2, t = list[Math.floor((i + 0.5) / n * list.length)], k = SHOPS[t.kind], name = (free.length && t.q.name) || k.word, sd = (seed * 7.31 + i * 0.37) % 1;
       // Each unit stands at the height of its own piece of pavement, so a row of them steps down a hill.
       const ground = atlas.terrain(...at(u, 0.4)) + 0.15;
       slab(u, 0.06, unit - 0.08, 0.16, low, ground + 3.15, STYLE[k.window], k.col, sd, ground);
       // Downhill of the building's floor, plain wall fills from the shop up to the first storey.
       if (base > ground + 0.05) slab(u, 0.05, unit, 0.14, ground + 3.15, base + 3.2, STYLE.plain, wall, sd, ground);
       if (k.awning && sd < 0.75) slab(u, 0.55, unit - 0.5, 0.85, ground + 2.33, ground + 2.47, STYLE.plain, k.col.map(q => q * (sd < 0.4 ? 0.8 : 1.15)), sd, ground);
-      const [px, pz] = at(u, 0.17), wide = k.word.length * 0.37, sign = { x: px, z: pz, mesh: 'sign' + k.word };
-      sign.m = pose(mat(), px, ground + 2.76, pz, yaw, 0, 0, Math.min(1, (unit - 0.4) / wide), 1, 1); signs.add(sign, px, pz, px, pz);
+      const [px, pz] = at(u, 0.17);
+      if (free.length) t.q.named = true;
+      signs.add({ x: px, y: ground + 2.76, z: pz, yaw, room: unit - 0.4, name }, px, pz, px, pz);
     }
   }
 

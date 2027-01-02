@@ -162,7 +162,7 @@ A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wa
 
 ### Storefronts
 
-`shops.json` is made from DataSF's [Registered Business Locations](https://data.sf.gov/d/g8m3-pdis) (public domain, PDDL) by `node tools/build-shops.mjs`, which downloads the register itself. Only each walk-in business's position and kind of trade are kept; signs are generic. A business needs only one neighbour where the city's [zoning map](https://data.sf.gov/d/3i4a-hu95) (PDDL) marks a commercial district, and four elsewhere, so that home registrations do not turn houses into shops. The kinds are listed in `public/js/shops.js`.
+`shops.json` is made from DataSF's [Registered Business Locations](https://data.sf.gov/d/g8m3-pdis) (public domain, PDDL) by `node tools/build-shops.mjs`, which downloads the register itself. Each walk-in business's position, kind of trade and trading name are kept, and the name goes on the sign over its door; a shopfront with no business left to name says what it sells. A business needs only one neighbour where the city's [zoning map](https://data.sf.gov/d/3i4a-hu95) (PDDL) marks a commercial district, and four elsewhere, so that home registrations do not turn houses into shops. The kinds are listed in `public/js/shops.js`.
 
 ## License
 
