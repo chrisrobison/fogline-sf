@@ -75,7 +75,7 @@ void main(){ int i=int(aU.z+.5)*2; vI=texelFetch(uEdges,ivec2(i%512,i/512),0); i
 export const roadFS = HEAD + LIGHT + `
 in vec3 vP,vN; in vec2 vU; flat in vec4 vI,vJ; flat in float vK; out vec4 o; uniform vec2 uOut[16]; uniform int uOutN; uniform sampler2D uAsphalt;
 // vU: metres right of centre, metres along. vI: half width, length, trim at each end (-99 where the road runs on). vJ: lamp phase, flags, sidewalk width.
-// flags: 1 cable, 2 bridge, 4/8 crosswalk at A/B, 16 brick, 32 one-way, 64 freeway, 128 alley. vK: 0 road, 1 sidewalk, 2 kerb, 3 concrete
+// flags: 1 cable, 2 bridge, 4/8 crosswalk at A/B, 16 brick, 32 one-way, 64 freeway, 128 alley, 256 centre bus lanes. vK: 0 road, 1 sidewalk, 2 kerb, 3 concrete
 float line(float x,float c,float w){ float f=fwidth(x)*.75+.001; return (1.-smoothstep(w-f,w+f,abs(x-c)))*min(1.,w/f); }
 void main(){
   float d=vU.x, s=vU.y, hw=vI.x, L=vI.y, ad=abs(d); int fl=int(vJ.y+.5); vec3 n=normalize(vN);
@@ -93,6 +93,8 @@ void main(){
     if((fl&2)!=0) c=vec3(.30,.30,.30)*(.9+.2*grain);
     if((fl&16)!=0){ vec2 g=vP.xz*vec2(1.6,3.2); g.x+=.5*step(.5,fract(g.y*.5)); vec2 q=abs(fract(g)-.5); c=vec3(.60,.31,.24)*(.8+.35*h21(floor(g)))*(1.-.35*smoothstep(.40,.48,max(q.x,q.y))*exp(-length(vP-eye.xyz)*.05)); }
     float a=s-vI.z, b=L-vI.w-s, in0=min(a,b);           // distance inside each stop line
+    if((fl&256)!=0&&in0>0.&&ad>.3&&ad<3.5) c=vec3(.50,.14,.11)*(.75+.5*stone)*(.9+.2*broad);
+    if((fl&256)!=0&&in0>0.) c=mix(c,vec3(.86),line(ad,3.6,.09)*.85);
     if(in0>0.){
       float past=smoothstep(5.,5.3,in0), dash=step(fract((s+vJ.x)/9.),.42); bool one=(fl&32)!=0, fwy=(fl&64)!=0, aly=(fl&128)!=0; float m=0.; vec3 pc=vec3(.86);
       if(fwy){ if(hw>8.){ c=mix(c,vec3(.55),line(d,0.,.28)); m=max(line(ad,3.75,.07),line(ad,7.2,.07))*dash; c=mix(c,vec3(.85,.62,.13),line(ad,.6,.07)); } else if(hw>5.) m=line(d,0.,.07)*dash; m=max(m,line(ad,hw-.35,.07)); past=0.; }
@@ -168,6 +170,44 @@ void main(){
   bool front=vL.z<-.5; float night=sun.w; vec3 v=normalize(vP-eye.xyz);
   if(vL.y>.3){ c=st==8?base:mix(vec3(.36,.35,.34),base,.18)*(.8+.35*vnoise(vP.xz*.6)); if(st==6)c=base; }
   else if(st==6){ c=base; } else if(st==8){ c=min(base*2.1,1.); }
+  else if(st>=9){                                                              // a storefront: 9 shelves, 10 car showroom, 11 tables, 12 service counter
+    if(front){
+      vec2 f=(fwidth(vU)+.0005)*.7; float W=vS.x, x=vU.x, y=vU.y, far=clamp(f.x*3.-.2,0.,1.);
+      vec3 frame=mix(base*.45,vec3(.9,.88,.84),step(.6,fract(seed*5.3)));
+      float side=seed>.5?1.:-1., dx=x-side*(W*.5-.72);
+      float opening=rect(vec2(x,y-1.35),vec2(W*.5-.17,.95),f), door=rect(vec2(dx,y-1.15),vec2(.48,1.15),f);
+      c=y<.4?base*.38:base*.8; c=mix(c,vec3(.74,.71,.66),rect(vec2(abs(x)-W*.5+.07,y-1.25),vec2(.08,1.25),f));
+      float mx=abs(fract(x/1.25+.5)-.5)*1.25, bars=max(rect(vec2(mx,0.),vec2(.035,1.),f),rect(vec2(0.,y-1.85),vec2(W,.03),f));
+      float glass=max(opening*(1.-bars),door)*(1.-rect(vec2(abs(dx)-.48,y-1.15),vec2(.05,1.15),f));
+      c=mix(c,frame,max(opening,rect(vec2(dx,y-1.15),vec2(.55,1.22),f)));
+      // Inside: shelves of goods under warm light, behind a reflection of the sky.
+      vec2 cell=floor(vec2(x/.2,(y-.1)/.42)); float item=h21(cell+floor(seed*911.)), shelf=step(fract((y-.1)/.42),.72)*step(y,1.9);
+      vec3 goods=mix(vec3(.24,.19,.15),.35+.5*vec3(h21(cell+3.),h21(cell+7.),h21(cell+11.)),shelf*step(.3,item)*(1.-far));
+      float fr=.12+.6*pow(1.-abs(dot(v,n)),3.); vec3 pane=mix(goods*.75,vec3(.5,.6,.7),fr);
+      if(st==10){                                                              // a pale floor and one car side on
+        float L=min(W*.42,1.7), lower=rect(vec2(x,y-.88),vec2(L,.24),f), cab=rect(vec2(x+L*.08,y-1.3),vec2(L*.52-(y-1.12)*.45,.19),f);
+        float tyre=smoothstep(.31+f.x,.31-f.x,length(vec2(abs(x)-L*.66,y-.66)));
+        goods=mix(vec3(.5,.5,.52),vec3(.72,.71,.69),step(y,.75)); vec3 paint=.12+.75*vec3(h21(vec2(seed*31.)),h21(vec2(seed*57.)),h21(vec2(seed*83.)));
+        goods=mix(goods,paint,max(lower,cab)); goods=mix(goods,vec3(.16,.2,.25),cab*rect(vec2(x+L*.08,y-1.32),vec2(L*.4-(y-1.12)*.4,.12),f)); goods=mix(goods,vec3(.05),tyre); pane=mix(goods,vec3(.5,.6,.7),fr);
+      }
+      if(st==11){                                                              // diners at small tables under pendant lamps
+        float u=x+seed*3., t=(fract(u/1.3)-.5)*1.3, who=h21(vec2(floor(u/1.3),seed*71.));
+        goods=mix(vec3(.30,.16,.10),vec3(.50,.33,.18),step(1.25,y))*(.85+.3*h21(vec2(seed,3.)));
+        float table=max(rect(vec2(t,y-1.02),vec2(.34,.035),f),rect(vec2(t,y-.72),vec2(.035,.3),f));
+        float body=max(rect(vec2(abs(t)-.42,y-1.15),vec2(.13,.24),f),smoothstep(.12+f.x,.12-f.x,length(vec2(abs(t)-.42,y-1.52))))*step(.35,who);
+        goods=mix(goods,vec3(.10,.08,.09)+.16*who,body); goods=mix(goods,vec3(.86,.78,.62),table);
+        goods=mix(goods,vec3(1.,.85,.55),smoothstep(.09+f.x,.09-f.x,length(vec2(t,y-2.02)))); goods=mix(goods,vec3(.1),rect(vec2(t,y-2.2),vec2(.012,.12),f)); pane=mix(goods,vec3(.5,.6,.7),fr);
+      }
+      if(st==12){                                                              // a pale room: counter, and frames or mirrors on the wall
+        float u=x+seed*3., t=(fract(u/1.1)-.5)*1.1;
+        goods=mix(vec3(.55,.53,.50),vec3(.72,.74,.74),h21(vec2(seed,9.)));
+        goods=mix(goods,vec3(.30,.42,.52),rect(vec2(t,y-1.62),vec2(.26,.34),f)); goods=mix(goods,base*.8+.1,rect(vec2(x,y-.75),vec2(W*.36,.3),f)); pane=mix(goods,vec3(.5,.6,.7),fr);
+      }
+      c=mix(c,pane*mix(1.,.5,night),glass); gloss=glass*.6; glow+=vec3(1.,.76,.46)*(goods+.25)*glass*night*(st==10?.45:.7);
+      float band=rect(vec2(0.,y-2.78),vec2(W*.5-.06,.29),f); c=mix(c,base,band); glow+=lin(base)*band*night*.5;
+      c=mix(c,vec3(.74,.71,.66),rect(vec2(0.,y-3.08),vec2(W,.05),f));
+    } else c=base*.7;
+  }
   else {
     float F=(st==0||st==7)?3.8:3.2, W=st==0?2.6:st==7?1.9:st==1?2.7:st==4?3.6:st==5?2.4:2.3;
     float n0=max(1.,floor(vS.x/W+.5)); W=vS.x/n0; vec2 g=vec2((vU.x+vS.x*.5)/W, vU.y/F); vec2 id=floor(g); vec2 q=(fract(g)-.5)*vec2(W,F);

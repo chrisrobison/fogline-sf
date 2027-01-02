@@ -160,6 +160,10 @@ Between Van Ness and the Bay, buildings wide enough to survive half scale use th
 
 A mission is a list of steps: `talk`, `goto`, `enter`, `destroy`, `collect`, `wanted`, `lose`, `weather`. New step types go in `missions.js`.
 
+### Storefronts
+
+`shops.json` is made from DataSF's [Registered Business Locations](https://data.sf.gov/d/g8m3-pdis) (public domain, PDDL) by `node tools/build-shops.mjs`, which downloads the register itself. Only each walk-in business's position and kind of trade are kept; signs are generic. A business needs only one neighbour where the city's [zoning map](https://data.sf.gov/d/3i4a-hu95) (PDDL) marks a commercial district, and four elsewhere, so that home registrations do not turn houses into shops. The kinds are listed in `public/js/shops.js`.
+
 ## License
 
 The code is released under the [MIT License](LICENSE). The map data comes from other sources and keeps its own terms; the MIT license does not cover it.
@@ -168,6 +172,7 @@ The code is released under the [MIT License](LICENSE). The map data comes from o
 |---|---|---|
 | `streets.json` | City and County of San Francisco, via DataSF | Public domain (PDDL) |
 | `buildings.json` | DataSF Building Footprints | Public domain (PDDL) |
+| `shops.json` | DataSF Registered Business Locations | Public domain (PDDL) |
 | `buildings-osm.json` | © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), via Overture Maps | [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/) |
 
 If you redistribute `buildings-osm.json`, or a database adapted from it, keep the OpenStreetMap credit and follow the ODbL.

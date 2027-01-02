@@ -158,7 +158,9 @@ export class Renderer {
     const put = (x, z) => { const c = this.chunk(x, z); let l = out.get(c); if (!l) out.set(c, l = { f: [], b: [], i: [], n: 0 }); return l; };
     // Two texels per edge: half width, length, trims; then lamp phase, flags. The shader looks them up by edge id.
     const info = new Float32Array(W * Math.ceil((a.edges.length + 3) * 2 / W) * 4), JOIN = -99;
-    const flagsOf = e => (e.cable ? 1 : 0) | (e.bridge && !e.fwy && e.deck ? 2 : 0) | (e.A.signal ? 4 : 0) | (e.B.signal ? 8 : 0) | (e.crooked ? 16 : 0) | (e.one ? 32 : 0) | (e.fwy ? 64 : 0) | (e.w === 0 ? 128 : 0);
+    // Van Ness has red bus lanes down its middle, from Lombard to Mission.
+    const [, north] = a.proj([7995, 4245]), [, south] = a.proj([7752, 4193]), brt = e => e.name === 'Van Ness Ave' && e.A.z > north && e.A.z < south;
+    const flagsOf = e => (brt(e) ? 256 : 0) | (e.cable ? 1 : 0) | (e.bridge && !e.fwy && e.deck ? 2 : 0) | (e.A.signal ? 4 : 0) | (e.B.signal ? 8 : 0) | (e.crooked ? 16 : 0) | (e.one ? 32 : 0) | (e.fwy ? 64 : 0) | (e.w === 0 ? 128 : 0);
     for (const e of a.edges) info.set([e.hw, e.len, e.A.joint ? JOIN : e.trimA, e.B.joint ? JOIN : e.trimB, e.phase, flagsOf(e), e.sw, 0], e.id * 8);
     [0, 64, 16].forEach((f, k) => info.set([1, 0, 1, 1, 0, f, 3, 0], (a.edges.length + k) * 8));      // junction discs: street, deck, brick
     this.roadTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, this.roadTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, W, info.length / 4 / W, 0, gl.RGBA, gl.FLOAT, info); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, gl.NEAREST);

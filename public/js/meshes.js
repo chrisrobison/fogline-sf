@@ -1,13 +1,14 @@
 // Every model in the game is built here from boxes, lofts and lathes. No asset files.
 import { TAU, clamp, lerp } from './math.js';
 import { TREES, treeMesh } from './trees.js';
+import { SHOPS } from './shops.js';
 
 /** Material ids, matched in shaders.js modelFS. */
 export const MAT = { plain: 0, paint: 1, glass: 2, head: 3, tail: 4, red: 5, blue: 6, leaf: 7, lamp: 8, tint: 10 };
 const C = { black: [0.07, 0.07, 0.08], dark: [0.16, 0.17, 0.18], grey: [0.5, 0.51, 0.53], chrome: [0.78, 0.79, 0.8], white: [1, 1, 1], wood: [0.45, 0.27, 0.14] };
 
 /** Strokes for the few letters the city's signs need, on a grid 4 wide and 6 high. */
-const GLYPH = { S: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 4, 1, 3, 3, 3, 4, 2, 4, 1, 3, 0, 1, 0, 0, 1]], T: [[0, 6, 4, 6], [2, 6, 2, 0]], O: [[1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5, 4, 1, 3, 0, 1, 0]], P: [[0, 0, 0, 6, 3, 6, 4, 5, 4, 4, 3, 3, 0, 3]], N: [[0, 0, 0, 6, 4, 0, 4, 6]], E: [[4, 0, 0, 0, 0, 6, 4, 6], [0, 3, 3, 3]], W: [[0, 6, 1, 0, 2, 4, 3, 0, 4, 6]], A: [[0, 0, 2, 6, 4, 0], [0.8, 2, 3.2, 2]], Y: [[0, 6, 2, 3, 4, 6], [2, 3, 2, 0]] };
+const GLYPH = { S: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 4, 1, 3, 3, 3, 4, 2, 4, 1, 3, 0, 1, 0, 0, 1]], T: [[0, 6, 4, 6], [2, 6, 2, 0]], O: [[1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5, 4, 1, 3, 0, 1, 0]], P: [[0, 0, 0, 6, 3, 6, 4, 5, 4, 4, 3, 3, 0, 3]], N: [[0, 0, 0, 6, 4, 0, 4, 6]], E: [[4, 0, 0, 0, 0, 6, 4, 6], [0, 3, 3, 3]], W: [[0, 6, 1, 0, 2, 4, 3, 0, 4, 6]], A: [[0, 0, 2, 6, 4, 0], [0.8, 2, 3.2, 2]], B: [[0, 0, 0, 6, 3, 6, 4, 5, 3, 3, 0, 3], [3, 3, 4, 2, 4, 1, 3, 0, 0, 0]], C: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0, 3, 0, 4, 1]], D: [[0, 0, 0, 6, 2, 6, 4, 4, 4, 2, 2, 0, 0, 0]], F: [[0, 0, 0, 6, 4, 6], [0, 3, 3, 3]], G: [[4, 5, 3, 6, 1, 6, 0, 5, 0, 1, 1, 0, 3, 0, 4, 1, 4, 3, 2, 3]], H: [[0, 0, 0, 6], [4, 0, 4, 6], [0, 3, 4, 3]], I: [[2, 0, 2, 6], [1, 0, 3, 0], [1, 6, 3, 6]], K: [[0, 0, 0, 6], [4, 6, 0, 2.5], [1.3, 3.5, 4, 0]], L: [[0, 6, 0, 0, 4, 0]], M: [[0, 0, 0, 6, 2, 3, 4, 6, 4, 0]], Q: [[1, 0, 0, 1, 0, 5, 1, 6, 3, 6, 4, 5, 4, 1, 3, 0, 1, 0], [2.5, 1.5, 4, 0]], R: [[0, 0, 0, 6, 3, 6, 4, 5, 4, 4, 3, 3, 0, 3], [2, 3, 4, 0]], U: [[0, 6, 0, 1, 1, 0, 3, 0, 4, 1, 4, 6]], Y: [[0, 6, 2, 3, 4, 6], [2, 3, 2, 0]] };
 /** Maps [right, up] as a reader sees them onto a plate facing z = side, at height y. lift stacks layers. */
 const face = (side, y, z) => lift => ([u, v]) => [u * side, y + v, z + lift * side];
 
@@ -76,13 +77,13 @@ class Builder {
   }
   blob(cx, cy, cz, rx, ry, col, m, seg = 7) { const N = 4, pr = []; for (let k = 0; k <= N; k++) { const a = -Math.PI / 2 + Math.PI * k / N; pr.push([Math.cos(a) * rx, cy + Math.sin(a) * ry]); } return this.lathe(pr, seg, col, m, cx, cz); }
   /** Flat polygon given as [right, up] pairs on a sign face, turned to face outwards whatever its winding. */
-  poly(p, f, col) { const q = p.map(f), area = p.reduce((s, a, i) => { const c = p[(i + 1) % p.length]; return s + a[0] * c[1] - c[0] * a[1]; }, 0); if (area < 0) q.reverse(); for (let i = 1; i + 1 < q.length; i++) this.tri(q[0], q[i], q[i + 1], col, 0); return this; }
+  poly(p, f, col, m = 0) { const q = p.map(f), area = p.reduce((s, a, i) => { const c = p[(i + 1) % p.length]; return s + a[0] * c[1] - c[0] * a[1]; }, 0); if (area < 0) q.reverse(); for (let i = 1; i + 1 < q.length; i++) this.tri(q[0], q[i], q[i + 1], col, m); return this; }
   /** Sign lettering: each stroke is one quad. h is the letter height, centred on (u, v). */
-  text(str, f, u, v, h, col) {
+  text(str, f, u, v, h, col, m = 0) {
     const k = h / 6, step = 5.6 * k, x0 = u - (str.length * step - 1.6 * k) / 2, w = 0.55 * k;
     [...str].forEach((c, n) => { for (const line of GLYPH[c] || []) for (let i = 0; i + 3 < line.length; i += 2) {
       const [a, b, c1, d] = line.slice(i, i + 4), l = Math.hypot(c1 - a, d - b), dx = (c1 - a) / l * w, dy = (d - b) / l * w, X = x0 + n * step, P = (p, q, s, t) => [X + p * k + s, v + (q - 3) * k + t];
-      this.poly([P(a, b, -dx - dy, -dy + dx), P(a, b, -dx + dy, -dy - dx), P(c1, d, dx + dy, dy - dx), P(c1, d, dx - dy, dy + dx)], f, col); } });
+      this.poly([P(a, b, -dx - dy, -dy + dx), P(a, b, -dx + dy, -dy - dx), P(c1, d, dx + dy, dy - dx), P(c1, d, dx - dy, dy + dx)], f, col, m); } });
     return this;
   }
   done() { return { v: new Float32Array(this.v), i: new Uint32Array(this.i) }; }
@@ -199,6 +200,7 @@ export function buildMeshes() {
   const m = {}, B = f => { const b = new Builder(); f(b); return b.done(); };
   for (const [k, s] of Object.entries(CARS)) m[k] = s.build(s);
   m.wheel = B(b => b.wheel());
+  for (const { word } of SHOPS) m['sign' + word] = B(b => b.text(word, face(-1, 0, 0)(0), 0, 0, 0.38, C.white, MAT.tint));
   // People: every part fits a unit box, so people.js can size them. Each limb segment hangs from its own joint, with rounded ends that overlap at knees and elbows.
   const seg = rings => B(b => b.round(rings, 8, C.white, MAT.tint));
   m.limb = seg([[-0.98, 0], [-0.95, 0.28], [-0.75, 0.34], [-0.52, 0.4], [-0.47, 0.37], [-0.2, 0.47], [-0.05, 0.5], [0.02, 0.38], [0.04, 0]]);

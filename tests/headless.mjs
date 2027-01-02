@@ -6,7 +6,7 @@ import { buildCity } from '../public/js/city.js';
 
 const read = f => JSON.parse(readFileSync(new URL(`../public/data/${f}.json`, import.meta.url)));
 export function loadWorld() {
-  const atlas = buildAtlas(read('city'), read('streets')), city = buildCity(atlas, buildLandmarks(atlas).reserved, [read('buildings'), read('buildings-osm')], read('trees'));
+  const atlas = buildAtlas(read('city'), read('streets')), city = buildCity(atlas, buildLandmarks(atlas).reserved, [read('buildings'), read('buildings-osm')], read('trees'), read('shops'));
   return { atlas, city, data: { places: read('places'), missions: read('missions') } };
 }
 const deaf = () => new Proxy({}, { get: () => () => {} });

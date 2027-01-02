@@ -141,6 +141,7 @@ export class Game {
     const f = this.focus, c = this.player.cam;
     const cam = this.sceneCam, clear = v => !(this.scene && cam && dist(v.x, v.z, cam.x, cam.z) < 4.5);
     for (const v of this.vehicles) if (dist(v.x, v.z, c.x, c.z) < 280 && clear(v)) v.draw(R, night); for (const p of this.people) if (dist(p.x, p.z, c.x, c.z) < 110) p.draw(R); for (const p of this.players) if (!p.car && dist(p.x, p.z, c.x, c.z) < 280) p.draw(R);
+    this.city.signs.near(c.x, c.z, 75, s => { R.draw(s.mesh, s.m, 1, 0.97, 0.9, 0.8); });
     this.props.draw(R); this.pop.drawSignals(R, f); this.missions.draw(R); this.fx.draw(R);
   }
   headlights(night) { const v = this.player.car; if (!v || v.dead || night < 0.25) return null; const s = Math.sin(v.yaw), q = Math.cos(v.yaw), p = v.pitch - 0.1, L = v.spec.len / 2; return { p: [v.x + s * L, v.y + 0.85, v.z - q * L], d: [s * Math.cos(p), Math.sin(p), -q * Math.cos(p)], on: 1 }; }
